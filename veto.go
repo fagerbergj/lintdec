@@ -19,7 +19,7 @@ var ruleVetoes = map[string]string{
 	"md-inanimate-actor":        "Is the subject of the marked verb in TARGET a person, a role (a PM, the caller, the recipient, the on-call engineer), a team or organization, or an AI model, agent, or assistant (an LLM, Claude, the agent)?",
 	"md-wordy-phrase":           "Would replacing the marked phrase in TARGET with a single plain word change the meaning here (for example \"should be able to\", \"for the sole purpose of\", a negation, or a fixed user-story template), or is the marked phrase inside quoted text, a title, or code?",
 	"md-two-names":              "Is each thing called by one name in the document's own prose, with any variants being ticket titles, file paths, code identifiers, or second names introduced as such where they first appear?",
-	"md-prose-list":             "Are the inline items short words or names that read naturally in one sentence (such as \"Go, Kotlin, and TypeScript\"), or are the clauses one argument building to a conclusion, or is the sentence a fixed template?",
+	"md-prose-list":             "Are the inline items simple, unqualified words or names without parenthetical details or sub-clauses (such as \"Go, Kotlin, and TypeScript\"), or are the clauses one argument building to a conclusion, or is the sentence a fixed template?",
 	"md-list-not-parallel":      "Do the items match in grammar and kind well enough that a reader would not notice a mismatch, for example all following the same label-then-detail pattern?",
 	"md-blames-reader":          "Does the text describe the problem or the fix without saying the reader was at fault?",
 	"md-no-purpose":             "Does the title or first paragraph tell the reader what the document is for?",
@@ -32,6 +32,7 @@ var ruleVetoes = map[string]string{
 	"test-shared-state":         "Does the test in TARGET isolate every file, port, or environment change (using a temp directory helper, ephemeral port, monkeypatch, or explicit cleanup in TARGET or an afterEach/teardown hook in SURROUNDING CONTEXT), or only pass a loopback URL string to a pure helper without opening a socket or leaking state?",
 	"suppression-no-reason":     "Is there a substantive explanatory comment in TARGET (whose leading lines may include the comment directly above the directive) or in SURROUNDING CONTEXT giving a concrete reason, OR is the suppressed line inside a test error-expectation block (such as pytest.raises or toThrow) deliberately triggering a type or expression error to assert that it raises?",
 	"md-no-remediation":         "Does the section in TARGET either give concrete steps to fix or work around the failure, include a fenced code block placeholder (such as [sh code block] or [code block]) introduced by prose naming an action or fix the reader applies, link directly to remediation steps, explicitly explain that no user action is required, or serve as an API or architecture reference table enumerating error types or codes rather than a troubleshooting guide?",
+	"md-packed-paragraph":       "Does every sentence in TARGET develop one continuous topic, argument, or narrative explanation, rather than packing multiple separate flags, caveats, rules, edge cases, or independent reference items into one prose block?",
 	"unbounded-retry":           "Does the retry logic in TARGET cap the number of attempts and back off or delegate to a retry helper, OR is TARGET a pagination, polling, worker, or config-builder function rather than retrying failed attempts in an unbounded loop?",
 	"hand-rolled-stdlib":        "Does TARGET delegate the core parsing, encoding, escaping, or formatting to a dedicated standard library primitive (including calling it first with a runtime feature-detection fallback, not low-level string splitting or replacement), OR does a comment in TARGET or CONTEXT explain a constraint or stricter validation behavior why the standard library is not sufficient here (such as rejecting invalid inputs the standard library accepts, a documented minimal subset, a hot-path allocation constraint, or a zero-dependency requirement)?",
 	"lint-config-weakened":      "Is every disabled rule, warning-only rule, or excluded path in TARGET either standard build/generated/fixture output (such as dist, build, .next, fixtures, node_modules), scoped to tests or stories, or accompanied by a comment explaining the technical reason?",
@@ -45,6 +46,7 @@ var ruleFloors = map[string]float64{
 	"md-prose-list":        0.85,
 	"md-list-not-parallel": 0.9,
 	"md-no-purpose":        0.85,
+	"md-packed-paragraph":  0.9,
 }
 
 var ruleVetoCuts = map[string]float64{"flakey-test": 0.3}

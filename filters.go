@@ -45,6 +45,7 @@ var ruleFilters = map[string]func(Unit) bool{
 	"test-over-mocked":       func(u Unit) bool { return isOverMockCandidate(u.Text) },
 	"test-shared-state":      func(u Unit) bool { return testSharedStateRe.MatchString(u.Text) },
 	"md-no-remediation":      func(u Unit) bool { return remediationHeadRe.MatchString(firstNonEmptyLine(u.Text)) },
+	"md-packed-paragraph":    func(u Unit) bool { return isPackedParagraphCandidate(u.Text) },
 	"unbounded-retry":        func(u Unit) bool { return retryRe.MatchString(u.Text) },
 	"hand-rolled-stdlib":     func(u Unit) bool { return u.End-u.Start+1 >= 8 && handRolledStdlibRe.MatchString(u.Text) },
 	"lint-config-weakened":   func(u Unit) bool { return lintConfigWeakRe.MatchString(u.Text) },
@@ -114,4 +115,8 @@ func firstNonEmptyLine(text string) string {
 		}
 	}
 	return ""
+}
+
+func isPackedParagraphCandidate(text string) bool {
+	return len(strings.Fields(text)) >= 55 && len(blockSentences(text)) >= 2
 }
