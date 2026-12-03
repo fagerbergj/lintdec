@@ -17,6 +17,7 @@ import (
 	"sync/atomic"
 	"time"
 	"unicode"
+	"unicode/utf8"
 )
 
 type job struct {
@@ -954,27 +955,156 @@ func isIgnored(ruleID string, j job, line int, lines map[string][]string) bool {
 	if !ok {
 		return false
 	}
+	ext := extOf(j.unit.File)
+	isMD := ext == ".md" || ext == ".markdown"
 	lo := max(1, line-2)
 	for i := lo; i <= line && i <= len(ls); i++ {
-		t := ls[i-1]
-		_, rest, found := strings.Cut(t, "lintdec:ignore")
-		if !found {
-			continue
+		var bodies []string
+		if isMD {
+			bodies = markdownCommentBodies(ls[i-1])
+		} else {
+			bodies = codeCommentBodies(ls[i-1])
 		}
-		ids := cleanIDs(rest)
-		if len(ids) == 0 {
-			return true
+		for _, body := range bodies {
+			if matchIgnoreBody(body, ruleID) {
+				return true
+			}
 		}
-		return slices.Contains(ids, ruleID)
 	}
 	return false
+}
+
+func matchIgnoreBody(body, ruleID string) bool {
+	rest, ok := strings.CutPrefix(strings.TrimSpace(body), "lintdec:ignore")
+	if !ok {
+		return false
+	}
+	if rest != "" {
+		if r, _ := utf8.DecodeRuneInString(rest); isRuleIDRune(r) {
+			return false
+		}
+	}
+	ids := cleanIDs(rest)
+	return len(ids) == 0 || slices.Contains(ids, ruleID)
+}
+
+func markdownCommentBodies(s string) []string {
+	clean := stripInlineCodeSpans(s)
+	matches := htmlComment.FindAllString(clean, -1)
+	out := make([]string, 0, len(matches))
+	for _, m := range matches {
+		out = append(out, m[len("<!--"):len(m)-len("-->")])
+	}
+	return out
+}
+
+// stripInlineCodeSpans replaces CommonMark inline backtick code spans with spaces
+// so documented examples (e.g. `<!-- lintdec:ignore ... -->`) are not treated as directives.
+func stripInlineCodeSpans(s string) string {
+	if !strings.ContainsRune(s, '`') {
+		return s
+	}
+	var out strings.Builder
+	out.Grow(len(s))
+	for i := 0; i < len(s); {
+		if s[i] != '`' {
+			out.WriteByte(s[i])
+			i++
+			continue
+		}
+		run := 0
+		for i+run < len(s) && s[i+run] == '`' {
+			run++
+		}
+		closeIdx := findClosingBackticks(s, i+run, run)
+		if closeIdx < 0 {
+			out.WriteString(s[i : i+run])
+			i += run
+			continue
+		}
+		out.WriteByte(' ')
+		i = closeIdx + run
+	}
+	return out.String()
+}
+
+func findClosingBackticks(s string, from, run int) int {
+	for j := from; j < len(s); {
+		if s[j] != '`' {
+			j++
+			continue
+		}
+		k := j
+		for k < len(s) && s[k] == '`' {
+			k++
+		}
+		if k-j == run {
+			return j
+		}
+		j = k
+	}
+	return -1
+}
+
+func codeCommentBodies(s string) []string {
+	var out []string
+	for i := 0; i < len(s); {
+		if end := skipCodeString(s, i); end > i {
+			i = end
+			continue
+		}
+		switch {
+		case strings.HasPrefix(s[i:], "//"):
+			return append(out, s[i+2:])
+		case s[i] == '#':
+			return append(out, s[i+1:])
+		case strings.HasPrefix(s[i:], "/*"):
+			end := strings.Index(s[i+2:], "*/")
+			if end < 0 {
+				return append(out, s[i+2:])
+			}
+			out = append(out, s[i+2:i+2+end])
+			i += 2 + end + 2
+		case strings.HasPrefix(s[i:], "<!--"):
+			end := strings.Index(s[i+4:], "-->")
+			if end < 0 {
+				return append(out, s[i+4:])
+			}
+			out = append(out, s[i+4:i+4+end])
+			i += 4 + end + 3
+		default:
+			i++
+		}
+	}
+	return out
+}
+
+func skipCodeString(s string, i int) int {
+	q := s[i]
+	if q != '"' && q != '\'' && q != '`' {
+		return i
+	}
+	for j := i + 1; j < len(s); j++ {
+		if q != '`' && s[j] == '\\' {
+			j++
+			continue
+		}
+		if s[j] == q {
+			return j + 1
+		}
+	}
+	return i
+}
+
+func isRuleIDRune(r rune) bool {
+	return unicode.IsLetter(r) || unicode.IsDigit(r) || r == '-' || r == '_'
 }
 
 func cleanIDs(s string) []string {
 	var out []string
 	var cur strings.Builder
 	for _, r := range s {
-		if unicode.IsLetter(r) || unicode.IsDigit(r) || r == '-' || r == '_' {
+		if isRuleIDRune(r) {
 			cur.WriteRune(r)
 		} else {
 			if cur.Len() > 0 {
