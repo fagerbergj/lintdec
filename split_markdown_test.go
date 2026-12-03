@@ -134,6 +134,10 @@ func TestMarkdownWholeUnitsSkipMetadataAndCode(t *testing.T) {
 	if us := splitMarkdown("long.md", []byte("# Long\n\n## Part\n\n"+long)); len(unitsOf("Document", us))+len(unitsOf("Section", us)) != 0 {
 		t.Error("units over mdWholeLines must be skipped, not sent whole")
 	}
+	softWrapped := strings.Repeat(strings.Repeat("word ", 200)+"\n\n", 20)
+	if us := splitMarkdown("wide.md", []byte("# Wide\n\n## Part\n\n"+softWrapped)); len(unitsOf("Document", us))+len(unitsOf("Section", us)) != 0 {
+		t.Errorf("soft-wrapped units over mdWholeBytes must be skipped, got doc=%d sec=%d", len(unitsOf("Document", us)), len(unitsOf("Section", us)))
+	}
 }
 
 func TestHeadingPathsIgnoreFencesAndPopLevels(t *testing.T) {
