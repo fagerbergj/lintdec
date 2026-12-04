@@ -140,6 +140,9 @@ var rules = []Rule{
 	{"md-no-remediation", "error or troubleshooting section omits how to fix it", []string{"Section"}, "whole",
 		"The troubleshooting, warning, or error section describes a failure or symptom without stating a concrete remediation step, workaround, or diagnostic action the reader can take. An API or architecture reference table that only enumerates error types or status codes is not a finding.",
 		"OpenSSF Scorecard Check Docs & Google Tricorder: error and check docs must pair each failure with actionable remediation steps https://github.com/ossf/scorecard/blob/main/docs/checks.md"},
+	{"md-packed-paragraph", "paragraph packs unrelated facts or options into one block", []string{"Paragraph"}, "local",
+		"The paragraph crams several distinct flags, rules, edge cases, caveats, or unrelated subtopics into one dense prose block where a bulleted list, table, or separate single-topic paragraphs would let the reader scan each item. A focused paragraph that develops one continuous topic, argument, or step-by-step explanation is not a finding.",
+		"S-02 · Google Technical Writing One, Paragraphs: \"Focus each paragraph on a single topic.\" https://developers.google.com/tech-writing/one/paragraphs"},
 	{"unbounded-retry", "retry loop lacks cap, backoff, or error classification", []string{"Function", "Script"}, "whole",
 		"The retry logic retries a failed operation without bounding the number of attempts, without backing off between retries, or without distinguishing transient failures from permanent ones. A loop that paginates a result set, polls for a state change, drains a work queue, or builds a config is not retrying failed attempts and is not a finding.",
 		"Stoica et al., SOSP 2024, Analyzing Retry Incidents in Cloud Systems: unbounded or unclassified retries cause retry storms and cascading failures https://jonathanmace.github.io/papers/stoica2024retry.pdf"},
@@ -173,6 +176,7 @@ var ruleLevel = map[string]string{
 	"md-adr-no-cost":            "warning",
 	"md-one-sided-alternatives": "info",
 	"md-no-remediation":         "warning",
+	"md-packed-paragraph":       "info",
 }
 
 func init() {

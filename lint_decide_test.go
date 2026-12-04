@@ -226,6 +226,68 @@ func TestIsIgnoredAndLoadProjectConfig(t *testing.T) {
 	}
 }
 
+func TestIsIgnoredDirectives(t *testing.T) {
+	lines := map[string][]string{
+		"README.md": {
+			"To suppress, put `//lintdec:ignore flakey-test` (or `<!-- lintdec:ignore md-prose-list -->` in Markdown).",
+			"Use `` <!-- lintdec:ignore md-prose-list --> `` or plain lintdec:ignore md-prose-list in docs.",
+			"<!-- lintdec:ignore md-prose-list -->",
+			"A paragraph that triggers a rule.",
+			"",
+			"",
+			"<!-- lintdec:ignore md-prose-list --> mentions md-blames-reader after the comment",
+			"",
+			"",
+			"<!-- lintdec:ignore -->",
+			"Any rule suppressed here.",
+		},
+		"a.go": {
+			`const help = "//lintdec:ignore flakey-test"`,
+			"func f() {}",
+			"//lintdec:ignore comment-long",
+			"//lintdec:ignore flakey-test",
+			"func g() {}",
+			"x := 1 // lintdec:ignore swallowed-error",
+			"/* lintdec:ignore flakey-test */",
+			"func h() {}",
+		},
+		"script.py": {
+			"# lintdec:ignore swallowed-error",
+			"run()",
+		},
+	}
+	cases := []struct {
+		name   string
+		file   string
+		line   int
+		ruleID string
+		want   bool
+	}{
+		{"md backtick code does not suppress flakey-test", "README.md", 1, "flakey-test", false},
+		{"md backtick code does not suppress md-prose-list", "README.md", 1, "md-prose-list", false},
+		{"md double-backtick and prose do not suppress", "README.md", 2, "md-prose-list", false},
+		{"md html comment suppresses named rule", "README.md", 4, "md-prose-list", true},
+		{"md html comment does not suppress other rule", "README.md", 4, "md-blames-reader", false},
+		{"md html comment ignores trailing prose rule names", "README.md", 7, "md-blames-reader", false},
+		{"md html comment still matches named rule inline", "README.md", 7, "md-prose-list", true},
+		{"md bare html comment suppresses any rule", "README.md", 11, "md-blames-reader", true},
+		{"code string literal does not suppress", "a.go", 2, "flakey-test", false},
+		{"stacked code directives suppress first rule", "a.go", 5, "comment-long", true},
+		{"stacked code directives suppress second rule", "a.go", 5, "flakey-test", true},
+		{"trailing line comment suppresses rule", "a.go", 6, "swallowed-error", true},
+		{"block comment suppresses rule", "a.go", 8, "flakey-test", true},
+		{"hash comment suppresses rule", "script.py", 2, "swallowed-error", true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			j := job{unit: Unit{File: tc.file, Start: tc.line, End: tc.line}}
+			if got := isIgnored(tc.ruleID, j, tc.line, lines); got != tc.want {
+				t.Errorf("isIgnored(%q, %s:%d) = %v, want %v", tc.ruleID, tc.file, tc.line, got, tc.want)
+			}
+		})
+	}
+}
+
 func TestSystemOneRejectsMissingAndInvalidProbabilities(t *testing.T) {
 	for _, value := range []string{`{}`, `{"noul":null}`, `{"noul":-0.1}`, `{"noul":1.1}`} {
 		t.Run(value, func(t *testing.T) {

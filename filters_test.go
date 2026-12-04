@@ -95,6 +95,10 @@ func TestRuleEligibleDeterministicFilters(t *testing.T) {
 		{"md-no-remediation", Unit{Kind: "Section", Text: "##### Known issues\n\nFails on arm64."}, true},
 		{"md-no-remediation", Unit{Kind: "Section", Text: "## Installation\n\nRun npm ci."}, false},
 
+		{"md-packed-paragraph", Unit{Kind: "Paragraph", Text: "Short paragraph. Only two brief sentences."}, false},
+		{"md-packed-paragraph", Unit{Kind: "Paragraph", Text: strings.Repeat("word ", 60) + "end."}, false},
+		{"md-packed-paragraph", Unit{Kind: "Paragraph", Text: strings.Repeat("word ", 30) + "first. Term " + strings.Repeat("term ", 29) + "second."}, true},
+
 		{"unbounded-retry", Unit{Kind: "Function", Text: "func fetch() { for { resp, err := get(); if err == nil { return } } }"}, true},
 		{"unbounded-retry", Unit{Kind: "Function", Text: "function poll() { for (;;) { check(); } }"}, true},
 		{"unbounded-retry", Unit{Kind: "Function", Text: "fn poll() { loop { check(); } }"}, true},
@@ -186,5 +190,9 @@ func TestBuildJobsSkipsIneligibleRules(t *testing.T) {
 	js := buildJobs(big, []Rule{lcRule}, lines)
 	if len(js) != 1 || !strings.Contains(js[0].unit.Text, `"no-unused-vars": "off"`) {
 		t.Fatalf("oversized LintConfig must stay raw in buildJobs, got: %+v", js)
+	}
+	packedRule, _ := findRule("md-packed-paragraph")
+	if js := buildJobs(Unit{Kind: "Paragraph", File: "README.md", Start: 1, End: 1, Text: "Short paragraph. Two brief sentences."}, []Rule{packedRule}, nil); js != nil {
+		t.Errorf("short paragraph must skip md-packed-paragraph: %+v", js)
 	}
 }

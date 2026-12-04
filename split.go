@@ -442,9 +442,12 @@ func blockBreak(l string) bool {
 	return t == "" || strings.HasPrefix(t, "#") || strings.HasPrefix(t, "```")
 }
 
-// mdWholeLines caps Section and Document units, which are always sent whole.
-// shortcut: longer ones are skipped, upgrade to an outline digest if big docs matter.
-const mdWholeLines = 400
+// mdWholeLines and mdWholeBytes cap Section and Document units, which are always sent whole
+// (soft-wrapped one-line-per-paragraph docs can blow past 8k-token windows well under 400 lines).
+const (
+	mdWholeLines = 400
+	mdWholeBytes = 16000
+)
 
 type mdHeading struct{ level, line int }
 
@@ -478,7 +481,9 @@ func addMarkdownStructure(path string, lines []string, units []Unit) []Unit {
 	text := proseLines(lines)
 	units = append(units, sectionUnits(path, text, heads, header)...)
 	if len(units) > 0 && len(lines) < mdWholeLines {
-		units = append(units, Unit{Kind: "Document", File: path, Start: 1, End: len(lines), Text: strings.Join(text, "\n"), Context: header})
+		if body := strings.Join(text, "\n"); len(body) <= mdWholeBytes {
+			units = append(units, Unit{Kind: "Document", File: path, Start: 1, End: len(lines), Text: body, Context: header})
+		}
 	}
 	return units
 }
@@ -580,7 +585,9 @@ func sectionUnits(path string, lines []string, heads []mdHeading, header string)
 			end--
 		}
 		if end > h.line && end-h.line < mdWholeLines && !placeholderBody(lines[h.line:end]) {
-			units = append(units, Unit{Kind: "Section", File: path, Start: h.line, End: end, Text: strings.Join(lines[h.line-1:end], "\n"), Context: header})
+			if body := strings.Join(lines[h.line-1:end], "\n"); len(body) <= mdWholeBytes {
+				units = append(units, Unit{Kind: "Section", File: path, Start: h.line, End: end, Text: body, Context: header})
+			}
 		}
 	}
 	return units
