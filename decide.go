@@ -532,30 +532,41 @@ func (c *cache) key(model, tempStr, ruleID, version string, u Unit) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-func (c *cache) get(k string) (Verdict, bool) {
+func (c *cache) getJSON(k string, dst any) bool {
 	if !c.on {
-		return Verdict{}, false
+		return false
 	}
 	b, err := os.ReadFile(filepath.Join(c.dir, k+".json"))
 	if err != nil {
-		return Verdict{}, false
+		return false
 	}
-	var v Verdict
-	if json.Unmarshal(b, &v) != nil {
-		return Verdict{}, false
-	}
-	return v, true
+	return json.Unmarshal(b, dst) == nil
 }
 
-func (c *cache) put(k string, v Verdict) {
+func (c *cache) putJSON(k string, v any) {
 	if !c.on {
 		return
 	}
 	if err := os.MkdirAll(c.dir, 0o755); err != nil {
 		return
 	}
-	b, _ := json.Marshal(v)
-	os.WriteFile(filepath.Join(c.dir, k+".json"), b, 0o644)
+	b, err := json.Marshal(v)
+	if err != nil {
+		return
+	}
+	_ = os.WriteFile(filepath.Join(c.dir, k+".json"), b, 0o600)
+}
+
+func (c *cache) get(k string) (Verdict, bool) {
+	var v Verdict
+	if !c.getJSON(k, &v) {
+		return Verdict{}, false
+	}
+	return v, true
+}
+
+func (c *cache) put(k string, v Verdict) {
+	c.putJSON(k, v)
 }
 
 // runWithRetry calls the model for the batch with up to three attempts,
