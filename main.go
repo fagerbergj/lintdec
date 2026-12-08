@@ -20,6 +20,9 @@ func main() {
 	if len(args) > 0 && args[0] == "doctor" {
 		os.Exit(doctorCmd(args[1:]))
 	}
+	if len(args) > 0 && args[0] == "test-triage" {
+		os.Exit(testTriageCmd(args[1:]))
+	}
 	if len(args) > 0 && args[0] == "lint" {
 		args = args[1:]
 	}
@@ -64,6 +67,7 @@ func usage() {
 Usage:
   lintdec [flags] <path>...        lint files, dirs, or glob patterns (default: .)
   lintdec doctor [flags] [path]    audit deterministic linters & CI (--fix with a chat LLM)
+  lintdec test-triage [flags]      triage low-unique-coverage overlapping tests
   lintdec provider                 choose or add a provider
   lintdec provider [list|add|use|rm|test] ...
   lintdec model                    choose a model

@@ -41,6 +41,10 @@ func reorderArgs(args []string) []string {
 		"model": true, "api-key": true, "workers": true, "budget": true, "temperature": true,
 		"ledger": true, "include": true, "exclude": true, "diff": true,
 	}
+	return reorderArgsWith(args, valueFlags)
+}
+
+func reorderArgsWith(args []string, valueFlags map[string]bool) []string {
 	var flags, pos []string
 	for i := 0; i < len(args); i++ {
 		a := args[i]
