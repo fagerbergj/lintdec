@@ -11,20 +11,13 @@ var version = "dev"
 
 func main() {
 	args := os.Args[1:]
-	if len(args) > 0 && (args[0] == "provider" || args[0] == "providers") {
-		os.Exit(providerCmd(args[1:]))
-	}
-	if len(args) > 0 && (args[0] == "model" || args[0] == "models") {
-		os.Exit(modelCmd(args[1:]))
-	}
-	if len(args) > 0 && args[0] == "doctor" {
-		os.Exit(doctorCmd(args[1:]))
-	}
-	if len(args) > 0 && args[0] == "test-triage" {
-		os.Exit(testTriageCmd(args[1:]))
-	}
-	if len(args) > 0 && args[0] == "lint" {
-		args = args[1:]
+	if len(args) > 0 {
+		if fn := subcommand(args[0]); fn != nil {
+			os.Exit(fn(args[1:]))
+		}
+		if args[0] == "lint" {
+			args = args[1:]
+		}
 	}
 	if len(args) == 0 {
 		os.Exit(lintCmd(nil))
@@ -41,6 +34,21 @@ func main() {
 		return
 	}
 	os.Exit(lintCmd(args))
+}
+
+func subcommand(name string) func([]string) int {
+	switch name {
+	case "provider", "providers":
+		return providerCmd
+	case "model", "models":
+		return modelCmd
+	case "doctor":
+		return doctorCmd
+	case "test-triage":
+		return testTriageCmd
+	default:
+		return nil
+	}
 }
 
 func listRules() {

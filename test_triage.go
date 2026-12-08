@@ -201,10 +201,13 @@ func runTestTriageCmd(args []string, stdout, stderr io.Writer) int {
 	}
 	root := firstNonEmpty(o.root, rep.Root, ".")
 	store := newSourceStore(root)
-	diffTargets, err := resolveTriageDiffTargets(root, o.diff, rep.Tests, store)
-	if err != nil {
-		fmt.Fprintln(stderr, err)
-		return 2
+	var diffTargets map[int]bool
+	if o.diff != "" {
+		diffTargets, err = resolveTriageDiffTargets(root, o.diff, rep.Tests, store)
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return 2
+		}
 	}
 	candidates, stats := findTriageCandidates(rep.Tests, o.minOverlap, o.maxUnique, o.crossFile, diffTargets)
 	if len(candidates) == 0 {
@@ -546,9 +549,6 @@ func setIntersectionSize(a, b map[string]struct{}) int {
 }
 
 func resolveTriageDiffTargets(root, diffRef string, tests []TestCoverage, store *sourceStore) (map[int]bool, error) {
-	if diffRef == "" {
-		return nil, nil
-	}
 	changes, err := collectDiff(root, diffRef)
 	if err != nil {
 		return nil, err

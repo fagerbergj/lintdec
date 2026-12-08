@@ -66,8 +66,35 @@ func (c *client) decideTriage(ctx context.Context, prompt string) (triageVerdict
 	return c.callOpenAITriage(ctx, prompt)
 }
 
+func (c *client) postTriageJSON(ctx context.Context, endpoint string, body any, retry503 bool) (*http.Response, error) {
+	payload, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(payload))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if authErr := authorizeRequest(req, c.source, c.apiKey); authErr != nil {
+		return nil, authErr
+	}
+	if !c.budget.take() {
+		return nil, errBudgetExhausted
+	}
+	res, err := sendRequest(c.httpc, req, c.source != nil || c.apiKey != "")
+	if err != nil {
+		return nil, err
+	}
+	if statusErr := checkTriageHTTPStatus(res, c.source, c.apiKey, retry503); statusErr != nil {
+		_ = res.Body.Close()
+		return nil, statusErr
+	}
+	return res, nil
+}
+
 func (c *client) callSystemOneTriage(ctx context.Context, prompt string) (triageVerdict, error) {
-	payload, err := json.Marshal(map[string]any{
+	body := map[string]any{
 		"model": c.model,
 		"state": prompt,
 		"questions": map[string]any{
@@ -77,32 +104,15 @@ func (c *client) callSystemOneTriage(ctx context.Context, prompt string) (triage
 				"criteria":     triageChoiceCriteria,
 			},
 		},
-	})
+	}
+	res, err := c.postTriageJSON(ctx, systemOneRoot(c.base)+"/v1/systemone", body, true)
 	if err != nil {
 		return triageVerdict{}, err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, systemOneRoot(c.base)+"/v1/systemone", bytes.NewReader(payload))
-	if err != nil {
-		return triageVerdict{}, err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	if authErr := authorizeRequest(req, c.source, c.apiKey); authErr != nil {
-		return triageVerdict{}, authErr
-	}
-	if !c.budget.take() {
-		return triageVerdict{}, errBudgetExhausted
-	}
+	defer func() { _ = res.Body.Close() }()
 	var usage *systemOneUsage
 	if c.costs != nil {
 		defer func() { c.costs.recordSystemOne(usage, c.trustCost) }()
-	}
-	res, err := sendRequest(c.httpc, req, c.source != nil || c.apiKey != "")
-	if err != nil {
-		return triageVerdict{}, err
-	}
-	defer res.Body.Close()
-	if statusErr := checkTriageHTTPStatus(res, c.source, c.apiKey, true); statusErr != nil {
-		return triageVerdict{}, statusErr
 	}
 	var resp struct {
 		Answers map[string]struct {
@@ -181,32 +191,14 @@ func (c *client) callOpenAITriage(ctx context.Context, prompt string) (triageVer
 			{"role": "user", "content": prompt},
 		},
 	}
-	payload, err := json.Marshal(body)
+	res, err := c.postTriageJSON(ctx, strings.TrimRight(c.base, "/")+"/chat/completions", body, false)
 	if err != nil {
 		return triageVerdict{}, err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(c.base, "/")+"/chat/completions", bytes.NewReader(payload))
-	if err != nil {
-		return triageVerdict{}, err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	if authErr := authorizeRequest(req, c.source, c.apiKey); authErr != nil {
-		return triageVerdict{}, authErr
-	}
-	if !c.budget.take() {
-		return triageVerdict{}, errBudgetExhausted
-	}
+	defer func() { _ = res.Body.Close() }()
 	var usage *chatUsage
 	if c.costs != nil {
 		defer func() { c.costs.recordChat(usage, c.trustCost) }()
-	}
-	res, err := sendRequest(c.httpc, req, c.source != nil || c.apiKey != "")
-	if err != nil {
-		return triageVerdict{}, err
-	}
-	defer res.Body.Close()
-	if statusErr := checkTriageHTTPStatus(res, c.source, c.apiKey, false); statusErr != nil {
-		return triageVerdict{}, statusErr
 	}
 	raw, err := decodeCompletion(res.Body, &usage)
 	if err != nil {
@@ -267,8 +259,7 @@ func runTriageWithRetry(ctx context.Context, cl *client, prompt string) (triageV
 	for attempt := range 3 {
 		if attempt > 0 {
 			wait := time.Duration(attempt*attempt) * 2 * time.Second
-			var rateErr err429
-			if errors.As(err, &rateErr) {
+			if _, ok := errors.AsType[err429](err); ok {
 				wait = time.Duration(attempt) * 6 * time.Second
 			}
 			select {
