@@ -547,7 +547,7 @@ func (c *cache) putJSON(k string, v any) {
 	if !c.on {
 		return
 	}
-	if err := os.MkdirAll(c.dir, 0o750); err != nil {
+	if err := os.MkdirAll(c.dir, 0o755); err != nil {
 		return
 	}
 	b, err := json.Marshal(v)

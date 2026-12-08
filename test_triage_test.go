@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -649,6 +650,30 @@ func TestTestTriageFlagValidationAndBudgetExhaustion(t *testing.T) {
 	res := runTriagePool(context.Background(), cands, 1, cl, newCache(false), newProgress(2, true))
 	if calls.Load() != 1 || res.budgetSkipped != 1 || triageExitCode(res, len(cands)) != 2 {
 		t.Fatalf("budget exhaustion mismatch: calls=%d skipped=%d exit=%d", calls.Load(), res.budgetSkipped, triageExitCode(res, len(cands)))
+	}
+}
+
+func TestSystemOneActionProbabilityAndCacheValidation(t *testing.T) {
+	lowMargin := 0.33
+	v, err := parseSystemOneTriageAnswer("delete", map[string]float64{"delete": 0.55, "merge": 0.30, "keep": 0.15}, &lowMargin)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if v.Decision != "delete" || math.Abs(v.Confidence-0.85) > 1e-9 {
+		t.Fatalf("want delete with combined non-keep prob 0.85, got %+v", v)
+	}
+	v2, err := parseSystemOneTriageAnswer("keep", map[string]float64{"delete": 0.35, "merge": 0.40, "keep": 0.25}, &lowMargin)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if v2.Decision != "merge" || math.Abs(v2.Confidence-0.75) > 1e-9 {
+		t.Fatalf("want merge with combined non-keep prob 0.75, got %+v", v2)
+	}
+	if validTriageVerdict(triageVerdict{Decision: "delete", Confidence: -0.5}) {
+		t.Fatal("negative cached confidence must fail validation")
+	}
+	if validTriageVerdict(triageVerdict{Decision: "merge", Confidence: 1.5}) {
+		t.Fatal("over-1 cached confidence must fail validation")
 	}
 }
 

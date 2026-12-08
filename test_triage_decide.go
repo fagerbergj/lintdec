@@ -52,10 +52,15 @@ type triagePoolResult struct {
 func triageCacheKey(cl *client, prompt string) string {
 	h := sha256.New()
 	tempStr := fmt.Sprintf("%v", cl.temp)
+	rubric := triageOpenAISystemPrompt
 	if cl.protocol == "systemone" {
 		tempStr = "systemone-choice"
+		rubric = triageSystemOneInstructions + "\n" +
+			triageChoiceCriteria["delete"] + "\n" +
+			triageChoiceCriteria["merge"] + "\n" +
+			triageChoiceCriteria["keep"]
 	}
-	fmt.Fprintf(h, "test-triage|%s|%s|%s\n%s", triagePromptVersion, cl.cacheModel(), tempStr, prompt)
+	fmt.Fprintf(h, "test-triage|%s|%s|%s\n%s\n%s", triagePromptVersion, cl.cacheModel(), tempStr, rubric, prompt)
 	return hex.EncodeToString(h.Sum(nil))
 }
 
@@ -134,23 +139,9 @@ func (c *client) callSystemOneTriage(ctx context.Context, prompt string) (triage
 	return parseSystemOneTriageAnswer(ans.Choice, ans.Probabilities, ans.Confidence)
 }
 
+// parseSystemOneTriageAnswer treats class probabilities as authoritative: action verdicts score
+// by p(delete)+p(merge) so splitting mass between delete and merge does not depress confidence.
 func parseSystemOneTriageAnswer(choice string, probs map[string]float64, conf *float64) (triageVerdict, error) {
-	dec := strings.ToLower(strings.TrimSpace(choice))
-	if dec == "" && len(probs) > 0 {
-		dec = bestTriageChoice(probs)
-	}
-	if !validTriageDecision(dec) {
-		return triageVerdict{}, fmt.Errorf("systemone returned invalid triage choice %q", choice)
-	}
-	c := 0.0
-	switch {
-	case conf != nil && validProb(*conf):
-		c = *conf
-	case validProb(probs[dec]):
-		c = probs[dec]
-	default:
-		return triageVerdict{}, fmt.Errorf("systemone response missing valid confidence for %q", dec)
-	}
 	var cleanProbs map[string]float64
 	if len(probs) > 0 {
 		cleanProbs = make(map[string]float64, len(probs))
@@ -160,7 +151,60 @@ func parseSystemOneTriageAnswer(choice string, probs map[string]float64, conf *f
 			}
 		}
 	}
+	dec := strings.ToLower(strings.TrimSpace(choice))
+	if len(cleanProbs) > 0 {
+		dec = chooseTriageFromProbs(dec, cleanProbs)
+	}
+	if !validTriageDecision(dec) {
+		return triageVerdict{}, fmt.Errorf("systemone returned invalid triage choice %q", choice)
+	}
+	c, ok := triageScore(dec, cleanProbs, conf)
+	if !ok {
+		return triageVerdict{}, fmt.Errorf("systemone response missing valid confidence for %q", dec)
+	}
 	return triageVerdict{Decision: dec, Confidence: c, Probabilities: cleanProbs}, nil
+}
+
+func chooseTriageFromProbs(hint string, probs map[string]float64) string {
+	pDel, hasDel := probs["delete"]
+	pMrg, hasMrg := probs["merge"]
+	pKeep, hasKeep := probs["keep"]
+	if hasDel && hasMrg && hasKeep {
+		if pDel+pMrg >= pKeep {
+			if pMrg > pDel {
+				return "merge"
+			}
+			return "delete"
+		}
+		return "keep"
+	}
+	if validTriageDecision(hint) {
+		return hint
+	}
+	return bestTriageChoice(probs)
+}
+
+func triageScore(dec string, probs map[string]float64, conf *float64) (float64, bool) {
+	if len(probs) > 0 {
+		if dec == "delete" || dec == "merge" {
+			pDel, hasDel := probs["delete"]
+			pMrg, hasMrg := probs["merge"]
+			if hasDel && hasMrg {
+				return min(1.0, pDel+pMrg), true
+			}
+		}
+		if p, ok := probs[dec]; ok && validProb(p) {
+			return p, true
+		}
+	}
+	if conf != nil && validProb(*conf) {
+		return *conf, true
+	}
+	return 0, false
+}
+
+func validTriageVerdict(v triageVerdict) bool {
+	return validTriageDecision(v.Decision) && validProb(v.Confidence)
 }
 
 func bestTriageChoice(probs map[string]float64) string {
@@ -339,7 +383,7 @@ func runTriagePool(ctx context.Context, candidates []triageCandidate, workers in
 		start := time.Now()
 		key := triageCacheKey(cl, c.prompt)
 		var v triageVerdict
-		cached := ch.getJSON(key, &v) && validTriageDecision(v.Decision)
+		cached := ch.getJSON(key, &v) && validTriageVerdict(v)
 		if cached {
 			if cl.costs != nil {
 				cl.costs.recordCachedJob()

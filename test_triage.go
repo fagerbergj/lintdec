@@ -119,7 +119,7 @@ func parseTestTriageFlags(args []string) (testTriageOpts, error) {
 	fs.StringVar(&o.root, "root", "", "repository root overriding coverage JSON root")
 	fs.Float64Var(&o.minOverlap, "min-overlap", 0.90, "minimum fraction of target covered units shared with peer")
 	fs.IntVar(&o.maxUnique, "max-unique", 0, "maximum unique covered units (lines+branches) across peers")
-	fs.Float64Var(&o.minConfidence, "min-confidence", 0.50, "minimum confidence for delete/merge; lower verdicts default to keep")
+	fs.Float64Var(&o.minConfidence, "min-confidence", 0.65, "minimum action probability (1 - p(keep)) for delete/merge; lower verdicts default to keep")
 	fs.BoolVar(&o.crossFile, "cross-file", false, "match overlapping peers across different test files")
 	fs.StringVar(&o.diff, "diff", "", "only triage target tests touched since merge base with Git ref")
 	fs.BoolVar(&o.all, "all", false, "include keep decisions in output")
@@ -270,8 +270,10 @@ func executeTriageCandidates(o testTriageOpts, root string, totalTests int, cand
 	applyMinConfidence(res.results, o.minConfidence)
 	sortTriageResults(res.results)
 	shown := filterTriageResults(res.results, o.all)
-	writeTriageResults(stdout, shown, o.out, colorEnabled(stdout == os.Stdout && terminal(os.Stdout)))
 	exit := triageExitCode(res, len(candidates))
+	if o.out != "json" || exit == 0 {
+		writeTriageResults(stdout, shown, o.out, colorEnabled(stdout == os.Stdout && terminal(os.Stdout)))
+	}
 	if !o.quiet {
 		writeTriageSummary(stderr, len(candidates), res, cl.costs, time.Since(start), exit)
 	}
@@ -658,8 +660,19 @@ func findUnitForName(units []Unit, name string) (int, int, bool) {
 		return 0, 0, false
 	}
 	for _, u := range units {
-		if u.Kind == "TestFunction" && (u.name == name || strings.Contains(u.Text, name)) {
+		if u.Kind == "TestFunction" && u.name == name {
 			return u.Start, u.End, true
+		}
+	}
+	quoted := []string{`"` + name + `"`, `'` + name + `'`, "`" + name + "`"}
+	for _, u := range units {
+		if u.Kind != "TestFunction" {
+			continue
+		}
+		for _, q := range quoted {
+			if strings.Contains(u.Text, q) {
+				return u.Start, u.End, true
+			}
 		}
 	}
 	return 0, 0, false
