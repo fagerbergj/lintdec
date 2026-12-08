@@ -675,6 +675,16 @@ func TestSystemOneActionProbabilityAndCacheValidation(t *testing.T) {
 	if validTriageVerdict(triageVerdict{Decision: "merge", Confidence: 1.5}) {
 		t.Fatal("over-1 cached confidence must fail validation")
 	}
+	// OpenAI reply omitting confidence must not be silently downgraded to keep by --min-confidence.
+	oa, err := parseOpenAITriageReply(`{"decision":"delete","reason":"duplicate"}`)
+	if err != nil || !oa.ConfidenceOmitted {
+		t.Fatalf("expected ConfidenceOmitted=true for omitted confidence, got %+v err=%v", oa, err)
+	}
+	rs := []TriageResult{{Decision: oa.Decision, Confidence: oa.Confidence, ConfidenceOmitted: oa.ConfidenceOmitted}}
+	applyMinConfidence(rs, 0.65)
+	if rs[0].Decision != "delete" {
+		t.Fatalf("omitted-confidence openai verdict should bypass min-confidence downgrade: %+v", rs[0])
+	}
 }
 
 func TestScanBlockEndLineAndBranchOnlyHunkFallback(t *testing.T) {

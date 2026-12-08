@@ -34,10 +34,11 @@ Reply with exactly one JSON object and nothing else, no markdown fences:
 {"decision": "delete"|"merge"|"keep", "confidence": <0.0 to 1.0>, "reason": "<at most 18 words>"}`
 
 type triageVerdict struct {
-	Decision      string             `json:"decision"`
-	Confidence    float64            `json:"confidence"`
-	Probabilities map[string]float64 `json:"probabilities,omitempty"`
-	Reason        string             `json:"reason,omitempty"`
+	Decision          string             `json:"decision"`
+	Confidence        float64            `json:"confidence"`
+	ConfidenceOmitted bool               `json:"confidence_omitted,omitempty"`
+	Probabilities     map[string]float64 `json:"probabilities,omitempty"`
+	Reason            string             `json:"reason,omitempty"`
 }
 
 type triagePoolResult struct {
@@ -189,7 +190,8 @@ func triageScore(dec string, probs map[string]float64, conf *float64) (float64, 
 		if dec == "delete" || dec == "merge" {
 			pDel, hasDel := probs["delete"]
 			pMrg, hasMrg := probs["merge"]
-			if hasDel && hasMrg {
+			_, hasKeep := probs["keep"]
+			if hasDel && hasMrg && hasKeep {
 				return min(1.0, pDel+pMrg), true
 			}
 		}
@@ -281,11 +283,11 @@ func parseOpenAITriageReply(raw string) (triageVerdict, error) {
 		}
 		d := strings.ToLower(strings.TrimSpace(obj.Decision))
 		if validTriageDecision(d) {
-			conf := 0.5
+			conf, omitted := 0.0, true
 			if obj.Confidence != nil && validProb(*obj.Confidence) {
-				conf = *obj.Confidence
+				conf, omitted = *obj.Confidence, false
 			}
-			v := triageVerdict{Decision: d, Confidence: conf, Reason: strings.TrimSpace(obj.Reason)}
+			v := triageVerdict{Decision: d, Confidence: conf, ConfidenceOmitted: omitted, Reason: strings.TrimSpace(obj.Reason)}
 			best = &v
 		}
 		if off := int(dec.InputOffset()); off > 1 {
@@ -323,10 +325,11 @@ func runTriageWithRetry(ctx context.Context, cl *client, prompt string) (triageV
 
 func buildTriageResult(c triageCandidate, v triageVerdict) TriageResult {
 	return TriageResult{
-		Decision:      v.Decision,
-		Confidence:    v.Confidence,
-		Probabilities: v.Probabilities,
-		Reason:        v.Reason,
+		Decision:          v.Decision,
+		Confidence:        v.Confidence,
+		ConfidenceOmitted: v.ConfidenceOmitted,
+		Probabilities:     v.Probabilities,
+		Reason:            v.Reason,
 		Test: TriageTestRef{
 			ID:      c.target.ID,
 			File:    c.target.File,

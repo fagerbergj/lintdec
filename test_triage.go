@@ -48,9 +48,11 @@ type TriageTestRef struct {
 }
 
 type TriageResult struct {
-	Decision      string             `json:"decision"`
-	RawDecision   string             `json:"raw_decision,omitempty"`
-	Confidence    float64            `json:"confidence"`
+	Decision          string             `json:"decision"`
+	RawDecision       string             `json:"raw_decision,omitempty"`
+	// Action probability p(delete)+p(merge) for delete/merge, or p(keep) for keep.
+	Confidence        float64            `json:"confidence"`
+	ConfidenceOmitted bool               `json:"confidence_omitted,omitempty"`
 	Probabilities map[string]float64 `json:"probabilities,omitempty"`
 	Reason        string             `json:"reason,omitempty"`
 	Test          TriageTestRef      `json:"test"`
@@ -271,7 +273,7 @@ func executeTriageCandidates(o testTriageOpts, root string, totalTests int, cand
 	sortTriageResults(res.results)
 	shown := filterTriageResults(res.results, o.all)
 	exit := triageExitCode(res, len(candidates))
-	if o.out != "json" || exit == 0 {
+	if o.out != "json" || exit == 0 || len(res.results) > 0 {
 		writeTriageResults(stdout, shown, o.out, colorEnabled(stdout == os.Stdout && terminal(os.Stdout)))
 	}
 	if !o.quiet {
@@ -921,6 +923,9 @@ func applyMinConfidence(rs []TriageResult, minConf float64) {
 		return
 	}
 	for i := range rs {
+		if rs[i].ConfidenceOmitted {
+			continue
+		}
 		if (rs[i].Decision == "delete" || rs[i].Decision == "merge") && rs[i].Confidence < minConf {
 			rs[i].RawDecision = rs[i].Decision
 			rs[i].Decision = "keep"
