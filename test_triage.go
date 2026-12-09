@@ -48,20 +48,20 @@ type TriageTestRef struct {
 }
 
 type TriageResult struct {
-	Decision          string             `json:"decision"`
-	RawDecision       string             `json:"raw_decision,omitempty"`
+	Decision    string `json:"decision"`
+	RawDecision string `json:"raw_decision,omitempty"`
 	// Action probability p(delete)+p(merge) for delete/merge, or p(keep) for keep.
 	Confidence        float64            `json:"confidence"`
 	ConfidenceOmitted bool               `json:"confidence_omitted,omitempty"`
-	Probabilities map[string]float64 `json:"probabilities,omitempty"`
-	Reason        string             `json:"reason,omitempty"`
-	Test          TriageTestRef      `json:"test"`
-	Peer          TriageTestRef      `json:"peer"`
-	UniqueUnits   int                `json:"unique_units"`
-	TotalUnits    int                `json:"total_units"`
-	SharedUnits   int                `json:"shared_units"`
-	Overlap       float64            `json:"overlap"`
-	UnitKind      string             `json:"unit_kind"`
+	Probabilities     map[string]float64 `json:"probabilities,omitempty"`
+	Reason            string             `json:"reason,omitempty"`
+	Test              TriageTestRef      `json:"test"`
+	Peer              TriageTestRef      `json:"peer"`
+	UniqueUnits       int                `json:"unique_units"`
+	TotalUnits        int                `json:"total_units"`
+	SharedUnits       int                `json:"shared_units"`
+	Overlap           float64            `json:"overlap"`
+	UnitKind          string             `json:"unit_kind"`
 }
 
 type testTriageOpts struct {
@@ -71,19 +71,19 @@ type testTriageOpts struct {
 	maxUnique     int
 	minConfidence float64
 	crossFile     bool
-	diff       string
-	all        bool
-	provider   string
-	baseURL    string
-	protocol   string
-	model      string
-	apiKey     string
-	workers    int
-	out        string
-	budget     int
-	temp       float64
-	noCache    bool
-	quiet      bool
+	diff          string
+	all           bool
+	provider      string
+	baseURL       string
+	protocol      string
+	model         string
+	apiKey        string
+	workers       int
+	out           string
+	budget        int
+	temp          float64
+	noCache       bool
+	quiet         bool
 }
 
 type triageCandidate struct {
@@ -470,10 +470,14 @@ func findTriageCandidates(tests []TestCoverage, minOverlap float64, maxUnique in
 	return out, stats
 }
 
+func sameTestSpan(a, b TestCoverage) bool {
+	return a.File == b.File && a.Line > 0 && a.Line == b.Line && a.EndLine == b.EndLine
+}
+
 func bestPeerFor(i int, tests []TestCoverage, sets []map[string]struct{}, unique []int, byFile map[string][]int, minOverlap float64, maxUnique int, crossFile bool, diffTargets map[int]bool) (bestIdx, bestShared int, bestOverlap float64) {
 	bestIdx = -1
 	consider := func(j int) {
-		if j == i || len(sets[j]) == 0 {
+		if j == i || len(sets[j]) == 0 || sameTestSpan(tests[i], tests[j]) {
 			return
 		}
 		shared := setIntersectionSize(sets[i], sets[j])

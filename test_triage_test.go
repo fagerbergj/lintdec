@@ -212,6 +212,39 @@ func TestSymmetricTieBreakingNeverFlagsBothIdenticalTests(t *testing.T) {
 	}
 }
 
+func TestSameSpanTestsSkipEachOtherAsPeers(t *testing.T) {
+	cov := map[string]FileCoverage{"src/x.ts": {Lines: []int{1, 2, 3}, Branches: []string{"1:0", "2:0"}}}
+	rowsOnly := []TestCoverage{
+		{ID: "x::row1", File: "x.test.ts", Name: "table row 1", Line: 10, EndLine: 20, Covered: cov},
+		{ID: "x::row2", File: "x.test.ts", Name: "table row 2", Line: 10, EndLine: 20, Covered: cov},
+	}
+	cands, stats := findTriageCandidates(rowsOnly, 0.90, 0, false, nil)
+	if len(cands) != 0 {
+		t.Fatalf("same-span parameterized rows must not match each other as peers, got %+v", cands)
+	}
+	if stats.skippedUnique != 2 {
+		t.Fatalf("expected 2 skipped when no distinct peer exists, got %d", stats.skippedUnique)
+	}
+
+	withDistinct := []TestCoverage{
+		rowsOnly[0],
+		rowsOnly[1],
+		{
+			ID: "x::other", File: "x.test.ts", Name: "distinct test", Line: 30, EndLine: 45,
+			Covered: map[string]FileCoverage{"src/x.ts": {Lines: []int{1, 2, 3, 4}, Branches: []string{"1:0", "2:0", "4:0"}}},
+		},
+	}
+	cands2, _ := findTriageCandidates(withDistinct, 0.90, 0, false, nil)
+	if len(cands2) != 2 {
+		t.Fatalf("expected both parameterized rows to match distinct peer, got %d: %+v", len(cands2), cands2)
+	}
+	for _, c := range cands2 {
+		if c.peer.ID != "x::other" {
+			t.Fatalf("expected distinct peer x::other for %s, got %s", c.target.ID, c.peer.ID)
+		}
+	}
+}
+
 func TestCrossFileVsSameFileScoping(t *testing.T) {
 	tests := []TestCoverage{
 		{
