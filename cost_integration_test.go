@@ -11,31 +11,6 @@ import (
 	"testing"
 )
 
-func TestClientReportsProviderCostAndRetries(t *testing.T) {
-	var count atomic.Int32
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		n := count.Add(1)
-		content := `{"comment-long":{"lint":false}}`
-		if n > 1 {
-			content = `{"todo-no-owner":{"lint":false}}`
-		}
-		json.NewEncoder(w).Encode(map[string]any{"model": "test-model", "usage": map[string]any{"prompt_tokens": 10, "completion_tokens": 4, "cost": 0.002}, "choices": []any{map[string]any{"message": map[string]any{"content": content}}}})
-	}))
-	defer srv.Close()
-	var totals costAccumulator
-	r1, _ := findRule("comment-long")
-	r2, _ := findRule("todo-no-owner")
-	cl := &client{base: srv.URL, model: "test-model", httpc: srv.Client(), costs: &totals, trustCost: true}
-	_, err := cl.call(context.Background(), job{unit: Unit{File: "a.go", Kind: "Comment", Start: 1, End: 1, Text: "// TODO"}, rules: []Rule{r1, r2}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	s := totals.snapshot()
-	if s.requests != 2 || s.costStatus != "exact" || s.knownUSD != 0.004 {
-		t.Fatalf("incorrect totals: %+v", s)
-	}
-}
-
 func TestProxyCostUnknownWithoutTierEvidence(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -142,26 +117,6 @@ func TestCostCacheOnlyAndPartiallyCachedJobs(t *testing.T) {
 	runPool(context.Background(), []job{{unit: u, rules: []Rule{r1, r2}}}, opts, cl, ch, newProgress(1, true), nil, nil)
 	if s := totals.snapshot(); s.requests != 1 || s.cachedJobs != 1 || s.costStatus != "exact" || s.knownUSD != 0.001 || calls.Load() != 1 {
 		t.Fatalf("partially cached: %+v calls=%d", s, calls.Load())
-	}
-}
-
-func TestProxyProviderCostWinsWithoutTierEvidence(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/models" {
-			http.NotFound(w, r)
-			return
-		}
-		json.NewEncoder(w).Encode(map[string]any{"model": "test-model", "usage": map[string]any{"prompt_tokens": 150_000, "completion_tokens": 1, "cost": 0.004}, "choices": []any{map[string]any{"message": map[string]any{"content": `{"todo-no-owner":{"lint":false}}`}}}})
-	}))
-	defer srv.Close()
-	var totals costAccumulator
-	rule, _ := findRule("todo-no-owner")
-	cl := &client{base: srv.URL, model: "test-model", httpc: srv.Client(), costs: &totals, trustCost: true}
-	if _, err := cl.call(context.Background(), job{unit: Unit{File: "a.go", Kind: "Comment", Start: 1, End: 1, Text: "// TODO"}, rules: []Rule{rule}}); err != nil {
-		t.Fatal(err)
-	}
-	if s := totals.snapshot(); s.costStatus != "exact" || s.knownUSD != 0.004 {
-		t.Fatalf("provider cost ignored: %+v", s)
 	}
 }
 

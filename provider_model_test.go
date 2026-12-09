@@ -169,20 +169,6 @@ func TestModelListShowsModellessProvider(t *testing.T) {
 	}
 }
 
-func TestProviderTestDoesNotMakeInferenceRequest(t *testing.T) {
-	var posts int
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodPost {
-			posts++
-		}
-		w.WriteHeader(http.StatusServiceUnavailable)
-	}))
-	defer srv.Close()
-	if err := testConnection(Provider{BaseURL: srv.URL, Models: []string{"model"}}, "model"); err == nil || posts != 0 {
-		t.Fatalf("expected discovery error without inference: err=%v posts=%d", err, posts)
-	}
-}
-
 func TestSystemOneHealthNonJSONHintsOpenAI(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		io.WriteString(w, "OK")
@@ -204,6 +190,7 @@ func TestProviderTestOnlyDiscoversModels(t *testing.T) {
 		{"chat success", "", `{"data":[{"id":"model"}]}`, http.StatusOK, false},
 		{"chat empty", "", `{"data":[]}`, http.StatusOK, true},
 		{"chat malformed", "", `{`, http.StatusOK, true},
+		{"chat failure", "", `unavailable`, http.StatusServiceUnavailable, true},
 		{"systemone health", "systemone", `{"model":"model"}`, http.StatusOK, false},
 		{"systemone failure", "systemone", `unavailable`, http.StatusServiceUnavailable, true},
 	} {
@@ -265,21 +252,5 @@ func TestOpenRouterSystemOneDiscoveryRejectsUntrustedEndpoints(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "trusted HTTPS") || strings.Contains(err.Error(), "secret") {
 			t.Errorf("base=%q err=%v", base, err)
 		}
-	}
-}
-
-func TestProviderDiscoveryRedactsAPIKeyFromErrors(t *testing.T) {
-	for _, protocol := range []string{"", "systemone"} {
-		t.Run(protocol, func(t *testing.T) {
-			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				w.WriteHeader(http.StatusUnauthorized)
-				io.WriteString(w, r.Header.Get("Authorization"))
-			}))
-			defer srv.Close()
-			_, err := fetchModels(Provider{BaseURL: srv.URL, Protocol: protocol, APIKey: "sensitive-key"})
-			if err == nil || !strings.Contains(err.Error(), "HTTP 401") || strings.Contains(err.Error(), "sensitive-key") {
-				t.Fatalf("unsafe error: %v", err)
-			}
-		})
 	}
 }

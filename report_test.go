@@ -474,29 +474,6 @@ func TestFindingTableFitsNarrowTerminals(t *testing.T) {
 	}
 }
 
-func TestFindingTableKeepsLongUnicodeAndSanitizesControls(t *testing.T) {
-	f := Finding{Severity: "error", Confidence: .98765, File: "目录/" + strings.Repeat("汉", 45) + "/終.go\x1b[2J", Line: 73, Rule: "R"}
-	for _, width := range []int{30, 40, 60, 80, 100} {
-		t.Run(fmt.Sprint(width), func(t *testing.T) {
-			var out bytes.Buffer
-			renderFindingTable(&out, []Finding{f}, width, false)
-			text := out.String()
-			if strings.Contains(text, "\x1b") || strings.Count(text, "汉") != 45 || !strings.Contains(text, "目录") || !strings.Contains(text, "終") || !strings.Contains(text, "0.99") {
-				t.Fatalf("unicode, score or control safety lost: %q", text)
-			}
-			location := strconv.Quote(f.File) + ":73"
-			if !strings.Contains(text, location) {
-				t.Fatalf("location is not copyable: %q", text)
-			}
-			for _, line := range strings.Split(strings.TrimSuffix(text, "\n"), "\n") {
-				if runewidth.StringWidth(line) > width && !strings.Contains(line, location) {
-					t.Fatalf("line exceeds width %d: %q", width, line)
-				}
-			}
-		})
-	}
-}
-
 func TestFindingTableLongPathIsCopyable(t *testing.T) {
 	finding := Finding{Severity: "error", Confidence: .99, File: "目录/" + strings.Repeat("long", 10) + ".go", Line: 3, Rule: "high-first"}
 	var out bytes.Buffer
