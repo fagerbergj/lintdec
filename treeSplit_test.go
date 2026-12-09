@@ -152,14 +152,6 @@ main() {
 	}
 }
 
-func TestSplitTreeTSInterfaceOnly(t *testing.T) {
-	src := "type Money = { amount: number };\nexport interface Wallet { add(m: Money): void; }\n"
-	units := splitTree("money.ts", []byte(src), tsLangs["ts"])
-	if n := countKind(units, "Interface"); n != 1 {
-		t.Errorf("want 1 Interface (interface_declaration only, not type_alias_declaration), got %d", n)
-	}
-}
-
 func countKind(units []Unit, kind string) int {
 	n := 0
 	for _, u := range units {

@@ -390,16 +390,6 @@ func TestSystemOneCacheReusesAcrossThresholds(t *testing.T) {
 	}
 }
 
-func TestParseVerdictsSkipsEarlierProseBraces(t *testing.T) {
-	r, _ := findRule("comment-long")
-	j := job{unit: Unit{Kind: "Comment", File: "a.go", Start: 1, End: 1}, rules: []Rule{r}}
-	raw := "Checking {example} in prose before JSON:\n{\"comment-long\":{\"lint\":false}}"
-	got, missing, err := parseVerdicts(raw, j)
-	if err != nil || len(missing) != 0 || got["comment-long"].Lint {
-		t.Fatalf("parseVerdicts failed with prose braces: got=%+v missing=%v err=%v", got, missing, err)
-	}
-}
-
 func TestDecodeCompletionFallsBackToReasoning(t *testing.T) {
 	body := `{"choices":[{"message":{"content":"  \n","reasoning":"{\"comment-long\":{\"lint\":false}}"}}]}`
 	var usage *chatUsage
@@ -516,6 +506,7 @@ func TestParseVerdictsIgnoresTrailingProseBraces(t *testing.T) {
 		{"trailing non-json brace", `{"comment-long":{"lint":false}}` + "\nNote: {kind: 'pass'} is valid.", false},
 		{"trailing valid non-verdict json", `{"comment-long":{"lint":true,"severity":"med","confidence":0.9,"reason":"too long"}}` + "\nExample: {\"kind\":\"pass\"}", true},
 		{"earlier unclosed brace in prose", `Checking {unclosed prose` + "\n" + `{"comment-long":{"lint":false}}`, false},
+		{"earlier closed brace in prose", "Checking {example} in prose before JSON:\n{\"comment-long\":{\"lint\":false}}", false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

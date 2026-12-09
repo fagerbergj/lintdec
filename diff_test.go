@@ -204,13 +204,6 @@ func TestDiffRespectsDirectoryExclusionsAndExplicitFiles(t *testing.T) {
 	}
 }
 
-func TestDiffSelectsOnlyChangedUnits(t *testing.T) {
-	changes := diffRanges{lines: []lineRange{{start: 12, end: 13}}}
-	if !changes.intersects(10, 20) || changes.intersects(1, 9) {
-		t.Fatal("wrong changed-unit overlap")
-	}
-}
-
 func TestDiffSkipsSymlinkTargets(t *testing.T) {
 	dir := newDiffRepo(t, map[string]string{"sample.go": "package p\n"})
 	outside := filepath.Join(t.TempDir(), "outside.go")

@@ -14,19 +14,27 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
+type plainWizardExpect struct {
+	name, protocol, auth, base, key, issuer, client, resource, scopes, file, policy string
+	browser                                                                         bool
+}
+
 func TestProviderWizardPlainProviderFlows(t *testing.T) {
 	t.Setenv("OPENROUTER_OIDC_TOKEN_FILE", "")
 	t.Setenv("OPENROUTER_FEDERATION_POLICY_ID", "")
 	tests := []struct {
-		name, input, wantName, protocol, auth, base, key, issuer, client, resource, scopes, file, policy string
-		forbidden                                                                                        []string
+		name, input string
+		want        plainWizardExpect
+		forbidden   []string
 	}{
-		{"openrouter OIDC", "1\n\n2\n2\n3\n\n\npublic-client\nno\nyes\n", "openrouter", "systemone", "oidc", "https://openrouter.ai/api/v1", "", "https://clerk.openrouter.ai", "public-client", "https://openrouter.ai/api/v1", "offline_access email inference", "", "", []string{"subject-token file", "OpenRouter API key (required", "resource / audience"}},
-		{"openrouter workload", "1\nteam\n2\n1\n4\n\n/token\npolicy\nno\nyes\n", "team", "", "openrouter-oidc", "https://openrouter.ai/api/v1", "", "", "", "", "", "/token", "policy", []string{"OIDC public client ID", "OpenRouter API key (required"}},
-		{"openrouter API key", "1\n\n2\n2\n1\n\nrouter-secret\nno\nyes\n", "openrouter", "systemone", "", "https://openrouter.ai/api/v1", "router-secret", "", "", "", "", "", "", []string{"OIDC public client ID", "subject-token file"}},
-		{"openai", "2\n\n\nsecret\nno\nyes\n", "openai", "", "", "https://api.openai.com/v1", "secret", "", "", "", "", "", "", []string{"Protocol:", "OIDC public client ID"}},
-		{"custom oidc", "3\n\n2\nhttps://api.example/v1\nhttps://issuer.example/\nclient\n\n\nno\nyes\n", "custom-oidc", "systemone", "oidc", "https://api.example/v1", "", "https://issuer.example/", "client", "https://api.example/v1", "offline_access", "", "", []string{"OpenRouter authentication", "subject-token file", "API key"}},
-		{"local", "4\n\n\n\nsecret\nno\nyes\n", "local", "", "", "http://localhost:11434/v1", "secret", "", "", "", "", "", "", []string{"OpenRouter authentication", "OIDC public client ID"}},
+		{"openrouter OIDC", "1\n\n2\n2\n3\n\n\npublic-client\nno\nyes\n", plainWizardExpect{"openrouter", "systemone", "oidc", "https://openrouter.ai/api/v1", "", "https://clerk.openrouter.ai", "public-client", "https://openrouter.ai/api/v1", "offline_access email inference", "", "", false}, []string{"subject-token file", "OpenRouter API key (required", "resource / audience"}},
+		{"openrouter browser sign-in", "1\n\n2\n2\n2\n\nno\nyes\n", plainWizardExpect{"openrouter", "systemone", "", "https://openrouter.ai/api/v1", "", "", "", "", "", "", "", true}, []string{"OIDC public client ID", "OpenRouter API key (required"}},
+		{"openrouter workload", "1\nteam\n2\n1\n4\n\n/token\npolicy\nno\nyes\n", plainWizardExpect{"team", "", "openrouter-oidc", "https://openrouter.ai/api/v1", "", "", "", "", "", "/token", "policy", false}, []string{"OIDC public client ID", "OpenRouter API key (required"}},
+		{"openrouter API key", "1\n\n2\n2\n1\n\nrouter-secret\nno\nyes\n", plainWizardExpect{"openrouter", "systemone", "", "https://openrouter.ai/api/v1", "router-secret", "", "", "", "", "", "", false}, []string{"OIDC public client ID", "subject-token file"}},
+		{"openai", "2\n\n\nsecret\nno\nyes\n", plainWizardExpect{"openai", "", "", "https://api.openai.com/v1", "secret", "", "", "", "", "", "", false}, []string{"Protocol:", "OIDC public client ID"}},
+		{"custom oidc", "3\n\n2\nhttps://api.example/v1\nhttps://issuer.example/\nclient\n\n\nno\nyes\n", plainWizardExpect{"custom-oidc", "systemone", "oidc", "https://api.example/v1", "", "https://issuer.example/", "client", "https://api.example/v1", "offline_access", "", "", false}, []string{"OpenRouter authentication", "subject-token file", "API key"}},
+		{"custom oidc overrides", "3\nmy-provider\n1\nhttps://api.example/v1\nhttps://issuer.example\nclient\nurn:resource\nopenid   custom\tprofile\nno\nyes\n", plainWizardExpect{"my-provider", "", "oidc", "https://api.example/v1", "", "https://issuer.example", "client", "urn:resource", "openid custom profile", "", "", false}, nil},
+		{"local", "4\n\n\n\nsecret\nno\nyes\n", plainWizardExpect{"local", "", "", "http://localhost:11434/v1", "secret", "", "", "", "", "", "", false}, []string{"OpenRouter authentication", "OIDC public client ID"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -35,15 +43,20 @@ func TestProviderWizardPlainProviderFlows(t *testing.T) {
 			if err != nil {
 				t.Fatalf("%v; output %s", err, out.String())
 			}
-			if r.Name != tt.wantName || r.Provider.Protocol != tt.protocol || r.Provider.Auth != tt.auth || r.Provider.BaseURL != tt.base || r.Provider.APIKey != tt.key || r.OIDCIssuerURL != tt.issuer || r.OIDCClientID != tt.client || r.OIDCResource != tt.resource || strings.Join(r.OIDCScopes, " ") != tt.scopes || r.Provider.OIDCTokenFile != tt.file || r.Provider.FederationPolicyID != tt.policy {
-				t.Fatalf("unexpected result: %+v", r)
+			got := plainWizardExpect{
+				r.Name, r.Provider.Protocol, r.Provider.Auth, r.Provider.BaseURL, r.Provider.APIKey,
+				r.OIDCIssuerURL, r.OIDCClientID, r.OIDCResource, strings.Join(r.OIDCScopes, " "),
+				r.Provider.OIDCTokenFile, r.Provider.FederationPolicyID, r.BrowserOpenRouter,
+			}
+			if got != tt.want {
+				t.Fatalf("unexpected result: got=%+v want=%+v (raw=%+v)", got, tt.want, r)
 			}
 			for _, forbidden := range tt.forbidden {
 				if strings.Contains(out.String(), forbidden) {
 					t.Errorf("irrelevant field %q in %q", forbidden, out.String())
 				}
 			}
-			if tt.key != "" && strings.Contains(out.String(), tt.key) {
+			if tt.want.key != "" && strings.Contains(out.String(), tt.want.key) {
 				t.Fatal("API key printed")
 			}
 			if r.Test || !r.Active {
@@ -118,17 +131,6 @@ func TestProviderWizardHuhOpenRouterAdvancedAndBack(t *testing.T) {
 	}
 }
 
-func TestProviderWizardOpenRouterBrowserSignIn(t *testing.T) {
-	var out bytes.Buffer
-	r, err := runProviderWizardPlain(newProviderWizardDraft(""), strings.NewReader("1\n\n2\n2\n2\n\nno\nyes\n"), &out, nil)
-	if err != nil || !r.BrowserOpenRouter || r.Provider.APIKey != "" || r.Provider.Auth != "" || r.Provider.Protocol != "systemone" {
-		t.Fatalf("browser sign-in proposal: %+v, err=%v", r, err)
-	}
-	if strings.Contains(out.String(), "OIDC public client ID") || strings.Contains(out.String(), "OpenRouter API key (required") {
-		t.Fatalf("browser sign-in asked for an unnecessary credential: %s", out.String())
-	}
-}
-
 func TestProviderWizardDefaultsAndOIDCOptions(t *testing.T) {
 	d := newProviderWizardDraft("supplied")
 	for _, tc := range []struct{ kind, protocol, base string }{
@@ -163,15 +165,6 @@ func TestProviderWizardDefaultsAndOIDCOptions(t *testing.T) {
 	d.kind, d.routerAuth, d.routerClientID, d.routerAdvanced = "openrouter", "oidc", "router-client", true
 	if r := d.result(); r.OIDCIssuerURL != "https://clerk.openrouter.ai" || r.OIDCResource != "https://openrouter.ai/api/v1" || !slices.Equal(r.OIDCScopes, []string{"offline_access", "email", "inference"}) {
 		t.Fatalf("OpenRouter defaults: %+v", r)
-	}
-}
-
-func TestProviderWizardPlainCustomOIDCOverrides(t *testing.T) {
-	var out bytes.Buffer
-	input := "3\nmy-provider\n1\nhttps://api.example/v1\nhttps://issuer.example\nclient\nurn:resource\nopenid   custom\tprofile\nno\nyes\n"
-	r, err := runProviderWizardPlain(newProviderWizardDraft(""), strings.NewReader(input), &out, nil)
-	if err != nil || r.Name != "my-provider" || r.OIDCResource != "urn:resource" || !slices.Equal(r.OIDCScopes, []string{"openid", "custom", "profile"}) {
-		t.Fatalf("result=%+v err=%v", r, err)
 	}
 }
 
