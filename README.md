@@ -9,7 +9,7 @@ Every rule cites a published primary source (`lintdec --list-rules`). Findings a
 | Category | Example rules |
 | --- | --- |
 | **Tests** | `flakey-test`, `tautology-test`, `test-shared-state`, `test-over-mocked`, `test-ignored-no-reason` |
-| **Code & comments** | `comment-contradicts-code`, `comment-tautology`, `comment-long`, `todo-no-owner`, `unbounded-retry`, `hand-rolled-stdlib` |
+| **Code & comments** | `comment-contradicts-code`, `comment-tautology`, `comment-long`, `todo-no-owner`, `unbounded-retry`, `hand-rolled-stdlib`, `n-plus-one-in-loop`, `hot-path-reallocation`, `unbounded-in-memory-cache`, `over-fetching-in-list` |
 | **Linter hygiene** | `suppression-no-reason`, `lint-config-weakened` |
 | **Markdown** | `md-packed-paragraph`, `md-prose-list`, `md-list-not-parallel`, `md-wordy-phrase`, `md-inanimate-actor`, `md-blames-reader`, `md-no-purpose`, `md-no-remediation`, plus ADR/RFC checks |
 
@@ -79,11 +79,12 @@ lintdec doctor --fix .             # write hardened configs and diff-gated CI
 
 | Stack | Audited tools |
 | --- | --- |
-| **TypeScript / JS** | ESLint, Oxlint, Biome, and `tsconfig` |
+| **TypeScript / JS** | ESLint, Oxlint, Biome, `tsconfig`, and dead-code checkers (Knip, `ts-prune`, `unimported`, `depcheck`) |
 | **Go** | `golangci-lint` |
 | **Python** | Ruff and Mypy/Pyright |
 | **Shell** | `shellcheck` |
-| **Repo-wide** | Inline suppression hygiene and GitHub Actions CI wiring |
+| **Docker** | `Dockerfile` / `.dockerignore` build-context hygiene |
+| **Repo-wide** | Inline suppression hygiene, duplicate-code/clone detectors (`jscpd`, `dupl`, `sloplint`, etc.), and GitHub Actions CI wiring |
 
 With `--fix`, `lintdec doctor` uses a configured chat (`openai`-protocol) model to generate or harden standalone linter configs and diff-gated `.github/workflows/*.y*ml` files after pre-write validation. Shared manifests (`pyproject.toml`, `tsconfig*.json`, `lintdec.yaml`) are never overwritten.
 
