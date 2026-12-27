@@ -64,10 +64,12 @@ func TestDoctorMissingConfigsAndCI(t *testing.T) {
 	for _, want := range []string{
 		"go-missing-config",
 		"ts-missing-linter",
+		"ts-missing-dead-code-checker",
 		"py-missing-linter",
 		"py-missing-typechecker",
 		"shell-missing-shellcheck",
 		"ci-missing-workflow",
+		"repo-missing-clone-checker",
 	} {
 		if !ids[want] {
 			t.Errorf("missing expected finding %q; got %+v", want, rep.Findings)
@@ -160,8 +162,9 @@ linters:
     - errorlint
     - modernize
     - nolintlint
+    - dupl
 `,
-		"package.json":  `{"name":"clean","scripts":{"lint":"oxlint ."}}`,
+		"package.json":  `{"name":"clean","scripts":{"lint":"oxlint .","deadcode":"knip"},"devDependencies":{"knip":"^5.0.0"}}`,
 		"tsconfig.json": `{"compilerOptions":{"strict":true}}`,
 		".oxlintrc.json": `{
   "categories": { "correctness": "error", "suspicious": "error" },
@@ -217,7 +220,7 @@ func TestDoctorReviewEdgeCases(t *testing.T) {
 		"scripts/one.py":             "print('helper')\n",
 		"deploy.sh":                  "#!/usr/bin/env bash\necho deploy\n",
 		".golangci.yml":              "version: \"2\"\nlinters:\n  default: all\n",
-		"web/package.json":           `{"name":"ui"}`,
+		"web/package.json":           `{"name":"ui","devDependencies":{"knip":"^5.0.0"}}`,
 		"web/tsconfig.json":          `{"files":[],"references":[{"path":"./tsconfig.app.json"}]}`,
 		"web/tsconfig.app.json":      `{"compilerOptions":{"strict":true}}`,
 		"web/eslint.config.mjs":      `export default [{ rules: { 'no-unused-vars': 'off', '@typescript-eslint/no-unused-vars': 'error' } }];`,
@@ -372,7 +375,7 @@ func TestDoctorFixWritesAndDryRun(t *testing.T) {
   "files": [
     {
       "path": ".golangci.yml",
-      "content": "version: \"2\"\nlinters:\n  enable:\n    - errcheck\n    - govet\n    - staticcheck\n    - ineffassign\n    - gosec\n    - errorlint\n    - modernize\n    - nolintlint\n"
+      "content": "version: \"2\"\nlinters:\n  enable:\n    - errcheck\n    - govet\n    - staticcheck\n    - ineffassign\n    - gosec\n    - errorlint\n    - modernize\n    - nolintlint\n    - dupl\n"
     },
     {
       "path": "ruff.toml",
@@ -498,8 +501,10 @@ linters:
     - style
   enable:
     - nolintlint
+    - dupl
 `,
 		"package.json":      `{"name":"ui"}`,
+		"knip.json":         `{}`,
 		"tsconfig.json":     `{"compilerOptions":{"strict":true}}`,
 		"eslint.config.mjs": `export default [{ rules: { 'unused-imports/no-unused-vars': 'off', 'import/no-unused-vars': 'off' } }];`,
 		"src/app.ts":        "export const x = 1;\n",
@@ -590,8 +595,9 @@ func TestDoctorRound3Fixes(t *testing.T) {
 	writeTestFiles(t, dir, map[string]string{
 		"go.mod":                      "module example.com/flow\n",
 		"main.go":                     "package main\nfunc main() {}\n",
-		".golangci.yml":               `version: "2"` + "\n" + `linters: {default: none, presets: [bugs], enable: [nolintlint]}` + "\n",
+		".golangci.yml":               `version: "2"` + "\n" + `linters: {default: none, presets: [bugs], enable: [nolintlint, dupl]}` + "\n",
 		"apps/docs/package.json":      `{"name":"docs"}`,
+		"apps/docs/knip.json":         `{}`,
 		"apps/docs/.eslintrc.json":    `{"rules":{}}`,
 		"apps/docs/tsconfig.json":     `{"compilerOptions":{"strict":true}}`,
 		"apps/docs/a.ts":              "export const a = 1;\n",
@@ -761,5 +767,226 @@ func TestDoctorDogfoodFixes(t *testing.T) {
 	writeTestFiles(t, goRepo, map[string]string{"go.mod": "module demo\n\ngo 1.27.3\n"})
 	if status, err := validateGolangciConfig(goRepo, ".golangci.yml", []byte("version: \"2\"\n")); err != nil || status != "golangci-lint ok" {
 		t.Fatalf("expected mismatch fallback to succeed, got status=%q err=%v", status, err)
+	}
+}
+
+func TestDoctorTSDeadCodeChecker(t *testing.T) {
+	baseFiles := map[string]string{
+		"package.json":             `{"name":"web","scripts":{"lint":"oxlint ."}}`,
+		"tsconfig.json":            `{"compilerOptions":{"strict":true}}`,
+		".oxlintrc.json":           `{"categories":{"correctness":"error"}}`,
+		"src/app.ts":               "export const x: number = 1;\n",
+		".jscpd.json":              `{"threshold":5}`,
+		".github/workflows/ci.yml": "jobs:\n  lint:\n    steps:\n      - run: npm run lint\n",
+	}
+
+	// Missing dead-code checker triggers ts-missing-dead-code-checker.
+	dir := t.TempDir()
+	writeTestFiles(t, dir, baseFiles)
+	// Fixture-only knip.json must not mask missing root checker.
+	writeTestFiles(t, dir, map[string]string{"docs/examples/knip.json": `{}`})
+	rep, err := runDoctorAudit(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !findingIDs(rep)["ts-missing-dead-code-checker"] {
+		t.Fatalf("expected ts-missing-dead-code-checker, got %+v", rep.Findings)
+	}
+
+	// Satisfied by standalone config, package.json script/devDep/key, or CI invocation.
+	satisfiedCases := []struct {
+		name  string
+		extra map[string]string
+	}{
+		{"knip.json", map[string]string{"knip.json": `{}`}},
+		{"knip.config.ts", map[string]string{"knip.config.ts": `export default {};`}},
+		{"package.json devDep", map[string]string{"package.json": `{"name":"web","scripts":{"lint":"oxlint ."},"devDependencies":{"knip":"^5.0.0"}}`}},
+		{"package.json script", map[string]string{"package.json": `{"name":"web","scripts":{"lint":"oxlint .","unused":"ts-prune"}}`}},
+		{"package.json inline knip", map[string]string{"package.json": `{"name":"web","scripts":{"lint":"oxlint ."},"knip":{"entry":["src/app.ts"]}}`}},
+		{"CI workflow knip", map[string]string{".github/workflows/ci.yml": "jobs:\n  lint:\n    steps:\n      - run: npm run lint\n      - run: npx knip\n"}},
+	}
+	for _, tc := range satisfiedCases {
+		t.Run(tc.name, func(t *testing.T) {
+			sub := t.TempDir()
+			writeTestFiles(t, sub, baseFiles)
+			writeTestFiles(t, sub, tc.extra)
+			got, err := runDoctorAudit(sub)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if findingIDs(got)["ts-missing-dead-code-checker"] {
+				t.Fatalf("expected %s to satisfy ts-missing-dead-code-checker, got %+v", tc.name, got.Findings)
+			}
+		})
+	}
+}
+
+func TestDoctorRepoCloneChecker(t *testing.T) {
+	// 1. Repo with CI workflow and no clone checker triggers repo-missing-clone-checker.
+	ciDir := t.TempDir()
+	writeTestFiles(t, ciDir, map[string]string{
+		"go.mod":                   "module example.com/noclone\n",
+		"main.go":                  "package main\nfunc main() {}\n",
+		".golangci.yml":            "version: \"2\"\nlinters:\n  # dupl only in comment\n  enable:\n    - nolintlint\n",
+		".github/workflows/ci.yml": "jobs:\n  lint:\n    steps:\n      - run: golangci-lint run\n",
+	})
+	ciRep, err := runDoctorAudit(ciDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !findingIDs(ciRep)["repo-missing-clone-checker"] {
+		t.Fatalf("expected repo-missing-clone-checker, got %+v", ciRep.Findings)
+	}
+
+	// 2. Single-package repo without CI only flags ci-missing-workflow, not repo-missing-clone-checker.
+	singleDir := t.TempDir()
+	writeTestFiles(t, singleDir, map[string]string{
+		"go.mod":        "module example.com/single\n",
+		"main.go":       "package main\nfunc main() {}\n",
+		".golangci.yml": "version: \"2\"\nlinters:\n  enable:\n    - nolintlint\n",
+	})
+	singleRep, err := runDoctorAudit(singleDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if findingIDs(singleRep)["repo-missing-clone-checker"] {
+		t.Fatalf("single-package repo without CI should not trigger repo-missing-clone-checker: %+v", singleRep.Findings)
+	}
+
+	// 3. Multi-package workspace without CI triggers repo-missing-clone-checker.
+	wsDir := t.TempDir()
+	writeTestFiles(t, wsDir, map[string]string{
+		"package.json":   `{"name":"mono","workspaces":["packages/*"],"devDependencies":{"knip":"^5"}}`,
+		".oxlintrc.json": `{"categories":{"correctness":"error"}}`,
+		"src/a.ts":       "export const a = 1;\n",
+	})
+	wsRep, err := runDoctorAudit(wsDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !findingIDs(wsRep)["repo-missing-clone-checker"] {
+		t.Fatalf("workspace repo without clone checker should trigger repo-missing-clone-checker: %+v", wsRep.Findings)
+	}
+
+	// 4. Satisfied by .jscpd.json, dupl in .golangci.yml, sloplint/pmd cpd in CI, or jscpd in package.json.
+	cases := []struct {
+		name  string
+		files map[string]string
+	}{
+		{"jscpd config", map[string]string{
+			"go.mod": "module a\n", "main.go": "package main\nfunc main(){}\n",
+			".golangci.yml":            "version: \"2\"\nlinters:\n  enable:\n    - nolintlint\n",
+			".jscpd.json":              `{"threshold":5}`,
+			".github/workflows/ci.yml": "jobs:\n  lint:\n    steps:\n      - run: golangci-lint run\n",
+		}},
+		{"golangci dupl", map[string]string{
+			"go.mod": "module a\n", "main.go": "package main\nfunc main(){}\n",
+			".golangci.yml":            "version: \"2\"\nlinters:\n  enable:\n    - nolintlint\n    - dupl\n",
+			".github/workflows/ci.yml": "jobs:\n  lint:\n    steps:\n      - run: golangci-lint run\n",
+		}},
+		{"ci sloplint", map[string]string{
+			"go.mod": "module a\n", "main.go": "package main\nfunc main(){}\n",
+			".golangci.yml":            "version: \"2\"\nlinters:\n  enable:\n    - nolintlint\n",
+			".github/workflows/ci.yml": "jobs:\n  lint:\n    steps:\n      - run: golangci-lint run\n      - run: go run ./tools/sloplint diff origin/main\n",
+		}},
+		{"package.json jscpd", map[string]string{
+			"package.json":             `{"name":"a","scripts":{"lint":"oxlint .","clones":"jscpd src"},"devDependencies":{"knip":"^5"}}`,
+			".oxlintrc.json":           `{"categories":{"correctness":"error"}}`,
+			"src/index.js":             "export const x = 1;\n",
+			".github/workflows/ci.yml": "jobs:\n  lint:\n    steps:\n      - run: npm run lint\n",
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			d := t.TempDir()
+			writeTestFiles(t, d, tc.files)
+			r, err := runDoctorAudit(d)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if findingIDs(r)["repo-missing-clone-checker"] {
+				t.Fatalf("expected %s to satisfy repo-missing-clone-checker, got %+v", tc.name, r.Findings)
+			}
+		})
+	}
+}
+
+func TestDoctorDockerUnfilteredContext(t *testing.T) {
+	// 1. Missing .dockerignore next to Dockerfile triggers docker-unfiltered-context.
+	noIgn := t.TempDir()
+	writeTestFiles(t, noIgn, map[string]string{
+		"Dockerfile": "FROM alpine:3.20\nCOPY . /app\n",
+	})
+	rep, err := runDoctorAudit(noIgn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !findingIDs(rep)["docker-unfiltered-context"] {
+		t.Fatalf("expected docker-unfiltered-context when .dockerignore is missing, got %+v", rep.Findings)
+	}
+
+	// 2. .dockerignore with .gitignore (not .git) and no test globs flags both .git and test exclusions.
+	weakIgn := t.TempDir()
+	writeTestFiles(t, weakIgn, map[string]string{
+		"api.Dockerfile": "FROM node:22\nCOPY . /app\n",
+		".dockerignore":  ".gitignore\ndist/\n",
+		"package.json":   `{"name":"api","devDependencies":{"knip":"^5"}}`,
+		".oxlintrc.json": `{"categories":{"correctness":"error"}}`,
+		"src/index.js":   "export const a = 1;\n",
+	})
+	weakRep, err := runDoctorAudit(weakIgn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var dockerMsg string
+	for _, f := range weakRep.Findings {
+		if f.ID == "docker-unfiltered-context" {
+			dockerMsg = f.Message
+		}
+	}
+	for _, want := range []string{".git", "node_modules", "test files/dirs"} {
+		if !strings.Contains(dockerMsg, want) {
+			t.Errorf("expected docker-unfiltered-context message to mention %q, got %q", want, dockerMsg)
+		}
+	}
+
+	// 3. Clean denylist .dockerignore (TS + root/nested Dockerfile), allowlist .dockerignore,
+	//    and BuildKit <Dockerfile>.dockerignore all pass cleanly.
+	cleanCases := []struct {
+		name  string
+		files map[string]string
+	}{
+		{"denylist go", map[string]string{
+			"Dockerfile":    "FROM golang:1.24\nCOPY . /src\n",
+			".dockerignore": ".git\n**/*_test.go\n",
+		}},
+		{"denylist ts nested dockerfile", map[string]string{
+			"docker/Dockerfile": "FROM node:22\nCOPY . /app\n",
+			".dockerignore":     ".git/\nnode_modules/\n**/*.test.*\n",
+		}},
+		{"allowlist pattern", map[string]string{
+			"Dockerfile":    "FROM alpine:3.20\nCOPY . /app\n",
+			".dockerignore": "*\n!cmd/\n!go.mod\n!go.sum\n",
+		}},
+		{"buildkit per-dockerfile ignore", map[string]string{
+			"api.Dockerfile":              "FROM alpine:3.20\nCOPY . /app\n",
+			"api.Dockerfile.dockerignore": ".git\ntests/\n",
+		}},
+		{"fixture dockerfile ignored", map[string]string{
+			"docs/examples/Dockerfile": "FROM alpine:3.20\n",
+		}},
+	}
+	for _, tc := range cleanCases {
+		t.Run(tc.name, func(t *testing.T) {
+			d := t.TempDir()
+			writeTestFiles(t, d, tc.files)
+			r, err := runDoctorAudit(d)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if findingIDs(r)["docker-unfiltered-context"] {
+				t.Fatalf("expected %s to pass docker-unfiltered-context, got %+v", tc.name, r.Findings)
+			}
+		})
 	}
 }

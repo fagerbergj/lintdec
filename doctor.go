@@ -49,20 +49,23 @@ type doctorOpts struct {
 }
 
 type repoInventory struct {
-	root         string
-	hasTS        bool
-	tsManifest   bool
-	goManifest   bool
-	pyManifest   bool
-	tsCount      int
-	goCount      int
-	pyCount      int
-	shellCount   int
-	configs      map[string][]string
-	manifests    map[string]bool
-	srcDirs      map[string]bool
-	workflows    []string
-	suppressions map[string]int
+	root          string
+	hasTS         bool
+	tsManifest    bool
+	goManifest    bool
+	pyManifest    bool
+	tsCount       int
+	goCount       int
+	pyCount       int
+	shellCount    int
+	configs       map[string][]string
+	manifests     map[string]bool
+	srcDirs       map[string]bool
+	packageJSONs  []string
+	dockerfiles   []string
+	dockerignores map[string]bool
+	workflows     []string
+	suppressions  map[string]int
 }
 
 var (
@@ -92,6 +95,12 @@ var (
 		"python": regexp.MustCompile(`(?i)\b(?:ruff|mypy|pyright|flake8|pylint|scripts/check|scripts/lint)\b`),
 		"shell":  regexp.MustCompile(`(?i)\bshellcheck\b`),
 	}
+	tsDeadCodeToolRe   = regexp.MustCompile(`(?i)\b(?:knip|ts-prune|unimported|depcheck|ts-unused-exports)\b`)
+	cloneCheckerToolRe = regexp.MustCompile(`(?i)\b(?:jscpd|dupl|sloplint|pmd[\s-]+cpd|cpd|sonar(?:scanner|-scanner|qube|cloud|source)?|radon|flake8-dup|simian|flay)\b`)
+	pyCloneConfigRe    = regexp.MustCompile(`(?i)\b(?:radon|flake8-dup|duplicate-code|jscpd|sonar)\b`)
+	dockerGitIgnoreRe  = regexp.MustCompile(`(?i)(?:^|/)\.git(?:/\*?\*?)?$|^\.git\*$`)
+	dockerNodeModRe    = regexp.MustCompile(`(?i)(?:^|/)node_modules(?:/\*?\*?)?$`)
+	dockerTestIgnoreRe = regexp.MustCompile(`(?i)(?:^|/)(?:__tests__|tests?|specs?)(?:/|$|\*)|(?:\*|\.)(?:test|spec)(?:\.|\*|$)|_test\.go$|_test\.py$|test_\*`)
 )
 
 func doctorCmd(args []string) int {
@@ -243,7 +252,12 @@ func runDoctorAuditWithExclude(root string, excludes []string) (DoctorReport, er
 		rep.Stacks = append(rep.Stacks, "shell")
 		rep.Findings = append(rep.Findings, auditShell(inv)...)
 	}
-	if len(rep.Stacks) > 0 {
+	hasCodeStack := len(rep.Stacks) > 0
+	if len(inv.dockerfiles) > 0 {
+		rep.Stacks = append(rep.Stacks, "docker")
+		rep.Findings = append(rep.Findings, auditDocker(inv)...)
+	}
+	if hasCodeStack || len(inv.workflows) > 0 {
 		rep.Findings = append(rep.Findings, auditCI(inv, rep.Stacks)...)
 	}
 	return rep, nil
@@ -251,11 +265,12 @@ func runDoctorAuditWithExclude(root string, excludes []string) (DoctorReport, er
 
 func scanDoctorRepo(root string, excludes []string) (repoInventory, error) {
 	inv := repoInventory{
-		root:         root,
-		configs:      map[string][]string{},
-		manifests:    map[string]bool{},
-		srcDirs:      map[string]bool{},
-		suppressions: map[string]int{},
+		root:          root,
+		configs:       map[string][]string{},
+		manifests:     map[string]bool{},
+		srcDirs:       map[string]bool{},
+		dockerignores: map[string]bool{},
+		suppressions:  map[string]int{},
 	}
 	walkRootAllowingWorktreeRoot(root, true, func(p string) {
 		rel, err := filepath.Rel(root, p)
@@ -269,13 +284,15 @@ func scanDoctorRepo(root string, excludes []string) (repoInventory, error) {
 		classifyDoctorFile(&inv, p, rel)
 	})
 	pruneFixtureConfigs(&inv)
+	slices.Sort(inv.packageJSONs)
+	slices.Sort(inv.dockerfiles)
 	slices.Sort(inv.workflows)
 	return inv, nil
 }
 
 func configStack(key string) string {
 	switch key {
-	case "ts", "tsconfig":
+	case "ts", "tsconfig", "ts_dead_code":
 		return "ts"
 	case "go":
 		return "go"
@@ -302,6 +319,13 @@ func pruneFixtureConfigs(inv *repoInventory) {
 			inv.configs[k] = kept
 		}
 	}
+	var keptPkgs []string
+	for _, rel := range inv.packageJSONs {
+		if !fixtureScoped("ts", rel, inv.manifests, inv.srcDirs) {
+			keptPkgs = append(keptPkgs, rel)
+		}
+	}
+	inv.packageJSONs = keptPkgs
 	activateSurvivingStacks(inv)
 }
 
@@ -441,10 +465,13 @@ func recordDoctorConfig(inv *repoInventory, base, rel string) {
 	switch {
 	case base == "package.json":
 		recordManifest(inv, "ts", rel)
+		inv.packageJSONs = append(inv.packageJSONs, rel)
 	case isTSConfigFile(base):
 		inv.configs["tsconfig"] = append(inv.configs["tsconfig"], rel)
 	case isTSLinterConfig(base):
 		inv.configs["ts"] = append(inv.configs["ts"], rel)
+	case isTSDeadCodeConfig(base):
+		inv.configs["ts_dead_code"] = append(inv.configs["ts_dead_code"], rel)
 	case base == "go.mod":
 		recordManifest(inv, "go", rel)
 	case strings.HasPrefix(base, ".golangci."):
@@ -460,7 +487,43 @@ func recordDoctorConfig(inv *repoInventory, base, rel string) {
 		inv.configs["python_type"] = append(inv.configs["python_type"], rel)
 	case base == ".shellcheckrc":
 		inv.configs["shell"] = append(inv.configs["shell"], rel)
+	default:
+		recordRepoWideConfig(inv, base, rel)
 	}
+}
+
+func recordRepoWideConfig(inv *repoInventory, base, rel string) {
+	switch {
+	case isCloneConfigFile(base):
+		inv.configs["clone"] = append(inv.configs["clone"], rel)
+	case isDockerfile(base):
+		if !isExampleOrFixturePath(rel) {
+			inv.dockerfiles = append(inv.dockerfiles, rel)
+		}
+	case base == ".dockerignore" || strings.HasSuffix(base, ".dockerignore"):
+		inv.dockerignores[rel] = true
+	}
+}
+
+func isTSDeadCodeConfig(base string) bool {
+	switch base {
+	case "knip.json", "knip.jsonc", "knip.ts", "knip.js", "knip.mjs", "knip.cjs":
+		return true
+	}
+	return strings.HasPrefix(base, "knip.config.") || strings.HasPrefix(base, ".unimportedrc") || strings.HasPrefix(base, ".depcheckrc")
+}
+
+func isCloneConfigFile(base string) bool {
+	switch base {
+	case ".jscpd.json", ".jscpd.jsonc", "jscpd.json", ".jscpd.yml", ".jscpd.yaml",
+		"sonar-project.properties", ".sonarcloud.properties", "cpd.xml":
+		return true
+	}
+	return false
+}
+
+func isDockerfile(base string) bool {
+	return base == "dockerfile" || strings.HasPrefix(base, "dockerfile.") || strings.HasSuffix(base, ".dockerfile")
 }
 
 func readSmallFile(abs string) ([]byte, bool) {
@@ -508,7 +571,82 @@ func auditTS(inv repoInventory) []DoctorFinding {
 			FixHint: "enable eslint-comments/require-description and reportUnusedDisableDirectives",
 		})
 	}
+	if !hasTSDeadCodeChecker(inv) {
+		out = append(out, DoctorFinding{
+			Stack: "ts", ID: "ts-missing-dead-code-checker", Severity: "warning",
+			Message: "no TS/JS dead-code or unused-export checker configured (e.g. knip, ts-prune, unimported, or depcheck)",
+			FixHint: "add knip (knip.json or a package.json script/devDependency) and run it in CI to catch unused files, exports, and dependencies",
+		})
+	}
 	return out
+}
+
+type doctorPackageJSON struct {
+	Scripts         map[string]string `json:"scripts"`
+	Dependencies    map[string]string `json:"dependencies"`
+	DevDependencies map[string]string `json:"devDependencies"`
+	Workspaces      json.RawMessage   `json:"workspaces"`
+	Knip            json.RawMessage   `json:"knip"`
+	Jscpd           json.RawMessage   `json:"jscpd"`
+}
+
+func readDoctorPackageJSON(root, rel string) (doctorPackageJSON, bool) {
+	b, ok := readSmallFile(filepath.Join(root, filepath.FromSlash(rel)))
+	if !ok {
+		return doctorPackageJSON{}, false
+	}
+	var pkg doctorPackageJSON
+	if err := json.Unmarshal(b, &pkg); err != nil {
+		return doctorPackageJSON{}, false
+	}
+	return pkg, true
+}
+
+func packageJSONMatchesTool(root, rel string, re *regexp.Regexp, configKey string) bool {
+	pkg, ok := readDoctorPackageJSON(root, rel)
+	if !ok {
+		return false
+	}
+	if (configKey == "knip" && len(pkg.Knip) > 0) || (configKey == "jscpd" && len(pkg.Jscpd) > 0) {
+		return true
+	}
+	for k, v := range pkg.Scripts {
+		if re.MatchString(k) || re.MatchString(v) {
+			return true
+		}
+	}
+	for k := range pkg.Dependencies {
+		if re.MatchString(k) {
+			return true
+		}
+	}
+	for k := range pkg.DevDependencies {
+		if re.MatchString(k) {
+			return true
+		}
+	}
+	return false
+}
+
+func anyFileMatches(root string, rels []string, re *regexp.Regexp) bool {
+	for _, rel := range rels {
+		if b, ok := readSmallFile(filepath.Join(root, filepath.FromSlash(rel))); ok && re.Match(b) {
+			return true
+		}
+	}
+	return false
+}
+
+func hasTSDeadCodeChecker(inv repoInventory) bool {
+	if len(inv.configs["ts_dead_code"]) > 0 {
+		return true
+	}
+	for _, rel := range inv.packageJSONs {
+		if packageJSONMatchesTool(inv.root, rel, tsDeadCodeToolRe, "knip") {
+			return true
+		}
+	}
+	return anyFileMatches(inv.root, inv.workflows, tsDeadCodeToolRe)
 }
 
 func auditTSConfigFile(root, rel string) []DoctorFinding {
@@ -827,11 +965,15 @@ func auditShell(inv repoInventory) []DoctorFinding {
 
 func auditCI(inv repoInventory, stacks []string) []DoctorFinding {
 	if len(inv.workflows) == 0 {
-		return []DoctorFinding{{
+		out := []DoctorFinding{{
 			Stack: "ci", ID: "ci-missing-workflow", Severity: "warning",
 			Message: "no GitHub Actions workflow found in .github/workflows/",
 			FixHint: "add .github/workflows/lint.yml running diff-gated linters on pull requests",
 		}}
+		if hasMultiPackageLayout(inv) && !hasCloneChecker(inv, "") {
+			out = append(out, missingCloneCheckerFinding(""))
+		}
+		return out
 	}
 	var allWF strings.Builder
 	var out []DoctorFinding
@@ -870,7 +1012,208 @@ func auditCI(inv repoInventory, stacks []string) []DoctorFinding {
 			FixHint: "wire diff-gated linter checks for every stack in .github/workflows/",
 		})
 	}
+	if !hasCloneChecker(inv, combined) {
+		out = append(out, missingCloneCheckerFinding(inv.workflows[0]))
+	}
 	return out
+}
+
+func missingCloneCheckerFinding(file string) DoctorFinding {
+	return DoctorFinding{
+		Stack: "ci", ID: "repo-missing-clone-checker", Severity: "warning", File: file,
+		Message: "no copy-paste or duplicate-code detector configured or wired in CI (e.g. jscpd, dupl, sloplint, or PMD CPD)",
+		FixHint: "add .jscpd.json, enable dupl in .golangci.yml, or run a diff-gated clone detector (sloplint/jscpd) in CI",
+	}
+}
+
+func hasMultiPackageLayout(inv repoInventory) bool {
+	active := 0
+	for key := range inv.manifests {
+		_, dir, ok := strings.Cut(key, ":")
+		if !ok {
+			continue
+		}
+		if !isExampleOrFixtureDir(dir) || inv.srcDirs[key] {
+			active++
+		}
+	}
+	if active >= 2 {
+		return true
+	}
+	for _, rel := range inv.packageJSONs {
+		pkg, ok := readDoctorPackageJSON(inv.root, rel)
+		if !ok {
+			continue
+		}
+		ws := strings.TrimSpace(string(pkg.Workspaces))
+		if ws != "" && ws != "null" && ws != "[]" && ws != "{}" {
+			return true
+		}
+	}
+	return false
+}
+
+func hasCloneChecker(inv repoInventory, combinedWF string) bool {
+	if len(inv.configs["clone"]) > 0 {
+		return true
+	}
+	if combinedWF != "" && cloneCheckerToolRe.MatchString(combinedWF) {
+		return true
+	}
+	if hasGoDuplEnabled(inv) {
+		return true
+	}
+	for _, rel := range inv.packageJSONs {
+		if packageJSONMatchesTool(inv.root, rel, cloneCheckerToolRe, "jscpd") {
+			return true
+		}
+	}
+	return anyFileMatches(inv.root, inv.configs["pyproject"], pyCloneConfigRe)
+}
+
+func hasGoDuplEnabled(inv repoInventory) bool {
+	for _, rel := range inv.configs["go"] {
+		src, ok := readSmallFile(filepath.Join(inv.root, filepath.FromSlash(rel)))
+		if !ok {
+			continue
+		}
+		cleaned := stripHashComments(string(src))
+		disabled, enabled := parseGoLinterLists(cleaned)
+		if enabled["dupl"] || (goDefaultAllRe.MatchString(cleaned) && !disabled["dupl"]) {
+			return true
+		}
+	}
+	return false
+}
+
+func auditDocker(inv repoInventory) []DoctorFinding {
+	hasTS := inv.tsManifest || inv.tsCount >= 3
+	checkedIgnore := map[string]bool{}
+	reportedMissingDir := map[string]bool{}
+	var out []DoctorFinding
+	for _, df := range inv.dockerfiles {
+		ign := findDockerignoreFor(inv, df)
+		if ign == "" {
+			dir := path.Dir(df)
+			if !reportedMissingDir[dir] {
+				reportedMissingDir[dir] = true
+				out = append(out, DoctorFinding{
+					Stack: "docker", ID: "docker-unfiltered-context", Severity: "warning", File: df,
+					Message: "Dockerfile found with no .dockerignore; full build context (.git, tests, local dependencies) busts Docker layer caches",
+					FixHint: "add .dockerignore excluding .git, test globs (e.g. **/*.test.*, *_test.go, tests/), and local dependency dirs (node_modules, .venv)",
+				})
+			}
+			continue
+		}
+		if checkedIgnore[ign] {
+			continue
+		}
+		checkedIgnore[ign] = true
+		if f, ok := auditDockerignoreFile(inv.root, ign, hasTS); ok {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+func findDockerignoreFor(inv repoInventory, df string) string {
+	if inv.dockerignores[df+".dockerignore"] {
+		return df + ".dockerignore"
+	}
+	dir := path.Dir(df)
+	same := ".dockerignore"
+	if dir != "." {
+		same = dir + "/.dockerignore"
+	}
+	if inv.dockerignores[same] {
+		return same
+	}
+	if inv.dockerignores[".dockerignore"] {
+		return ".dockerignore"
+	}
+	return ""
+}
+
+func auditDockerignoreFile(root, rel string, hasTS bool) (DoctorFinding, bool) {
+	src, ok := readSmallFile(filepath.Join(root, filepath.FromSlash(rel)))
+	if !ok {
+		return DoctorFinding{}, false
+	}
+	cov := scanDockerignoreCoverage(string(src))
+	var missing []string
+	if !cov.gitOK {
+		missing = append(missing, ".git")
+	}
+	if hasTS && !cov.nodeModOK {
+		missing = append(missing, "node_modules")
+	}
+	if !cov.testsOK {
+		missing = append(missing, "test files/dirs")
+	}
+	if len(missing) == 0 {
+		return DoctorFinding{}, false
+	}
+	return DoctorFinding{
+		Stack: "docker", ID: "docker-unfiltered-context", Severity: "warning", File: rel,
+		Message: fmt.Sprintf(".dockerignore does not exclude %s, allowing unrelated edits or repo metadata to bust Docker build layer caches", strings.Join(missing, ", ")),
+		FixHint: "exclude .git, test globs (e.g. **/*.test.*, *_test.go, tests/), and local dependency dirs (e.g. node_modules) in .dockerignore",
+	}, true
+}
+
+type dockerignoreCoverage struct {
+	gitOK     bool
+	nodeModOK bool
+	testsOK   bool
+}
+
+type dockerignoreFlags struct {
+	git     bool
+	nodeMod bool
+	tests   bool
+}
+
+func (f *dockerignoreFlags) mark(p string) {
+	if dockerGitIgnoreRe.MatchString(p) {
+		f.git = true
+	}
+	if dockerNodeModRe.MatchString(p) {
+		f.nodeMod = true
+	}
+	if dockerTestIgnoreRe.MatchString(p) {
+		f.tests = true
+	}
+}
+
+func scanDockerignoreCoverage(text string) dockerignoreCoverage {
+	var allowlist bool
+	var inc, neg dockerignoreFlags
+	for line := range strings.SplitSeq(text, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+			continue
+		}
+		if rest, isNeg := strings.CutPrefix(trimmed, "!"); isNeg {
+			neg.mark(trimDockerPattern(rest))
+			continue
+		}
+		p := trimDockerPattern(trimmed)
+		if p == "*" || p == "**" {
+			allowlist = true
+			continue
+		}
+		inc.mark(p)
+	}
+	return dockerignoreCoverage{
+		gitOK:     inc.git || (allowlist && !neg.git),
+		nodeModOK: inc.nodeMod || (allowlist && !neg.nodeMod),
+		testsOK:   inc.tests || (allowlist && !neg.tests),
+	}
+}
+
+func trimDockerPattern(s string) string {
+	s = strings.TrimSpace(s)
+	s = strings.TrimPrefix(s, "./")
+	return strings.TrimPrefix(s, "/")
 }
 
 // hasContinueOnErrorLinter checks per step and per job header so unrelated steps cannot bleed over.
@@ -1049,7 +1392,7 @@ func writeDoctorReport(w io.Writer, rep DoctorReport, format string) {
 		return
 	}
 	if len(rep.Stacks) == 0 {
-		fmt.Fprintln(w, "lintdec doctor: no supported stacks detected (TS/JS, Go, Python, Shell)")
+		fmt.Fprintln(w, "lintdec doctor: no supported stacks detected (TS/JS, Go, Python, Shell, Docker)")
 		return
 	}
 	fmt.Fprintf(w, "Detected stacks: %s\n", strings.Join(rep.Stacks, ", "))
