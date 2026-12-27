@@ -152,6 +152,18 @@ var rules = []Rule{
 	{"lint-config-weakened", "linter config weakens rules or excludes code without rationale", []string{"LintConfig"}, "whole",
 		"The linter configuration disables or downgrades correctness or maintainability rules globally, or excludes production source directories, without scoping the relaxation to tests or generated output or stating a concrete technical rationale.",
 		"Google SWE Book, Ch. 20 Static Analysis & ESLint Rules Docs: permanent warning downgrades and unexplained exclusions silently hide defects https://abseil.io/resources/swe-book/html/ch20.html"},
+	{"n-plus-one-in-loop", "I/O, query, or prepare runs per item inside a loop", []string{"Function"}, "whole",
+		"A database query, prepared statement (prepare), HTTP/RPC request, or filesystem stat/read executes per item inside a loop when batching (IN (...), bulk insert, transaction), hoisting (prepare outside the loop), or caching belongs outside the loop. Intentional sequential rate-limited workflows, small bounded retry or pagination loops, and test setup loops are not findings.",
+		"Django Database Access Optimization: issuing a query, prepare, or I/O call per item inside a loop multiplies round-trip latency; batch, prefetch, or hoist outside the loop https://docs.djangoproject.com/en/stable/topics/db/optimization/"},
+	{"hot-path-reallocation", "regexp, formatter, validator, or template recompiled on hot path", []string{"Function"}, "whole",
+		"The function compiles a regular expression, locale/number/date formatter (such as Intl.DateTimeFormat or Intl.NumberFormat), JSON schema validator, or template parser with static inputs repeatedly inside a loop or render/handler hot path instead of hoisting it to module or package scope. Compilations whose pattern, locale, or options depend on runtime arguments, or one-time initialization helpers, are not findings.",
+		"MDN Intl.DateTimeFormat & Effective Go: compiling static regexes, formatters, validators, or templates per iteration or render wastes CPU and allocations; hoist them to package or module scope https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Intl/DateTimeFormat"},
+	{"unbounded-in-memory-cache", "long-lived in-memory map or cache grows without bound", []string{"Function"}, "whole",
+		"The function inserts entries keyed by dynamic request, user, session, token, or job identifiers into a module-level, package-level, or long-lived in-memory map, set, cache, or registry without a size cap, eviction policy, or TTL expiration, allowing memory to grow without bound over process lifetime. Finite static lookup tables, single-request or short-lived local maps, and bounded, LRU, or TTL caches are not findings.",
+		"Google SRE Book, Ch. 21 Handling Overload: unbounded in-memory state leaks memory under sustained traffic and must enforce a size cap, eviction policy, or TTL https://sre.google/sre-book/handling-overload/"},
+	{"over-fetching-in-list", "list query fetches bulky fields discarded in summary output", []string{"Function"}, "whole",
+		"The list, search, or summary query or handler selects all columns (SELECT *) or explicit bulky payload columns (such as full document bodies, embeddings, raw JSON blobs, or transcripts) and deserializes them only to discard them when building summary or list output. Detail endpoints returning the full record and queries over small schemas with no bulky payload columns are not findings.",
+		"Markus Winand, Use The Index, Luke! (Index-Only Scan): selecting unused bulky columns or SELECT * in list queries wastes I/O and memory and prevents covering index scans https://use-the-index-luke.com/sql/clustering/index-only-scan-covering-index"},
 }
 
 // ruleLevel: each rule's fixed severity. Jev's score only decides whether a finding is reported.
@@ -161,6 +173,8 @@ var ruleLevel = map[string]string{
 	"comment-contradicts-code": "warning", "name-mismatch": "warning", "stub-body": "warning", "incomplete-assertion": "warning", "iface-leaky": "warning",
 	"test-ignored-no-reason": "warning", "test-over-mocked": "warning", "suppression-no-reason": "warning",
 	"hand-rolled-stdlib": "warning", "lint-config-weakened": "warning",
+	"n-plus-one-in-loop": "warning", "hot-path-reallocation": "warning",
+	"unbounded-in-memory-cache": "warning", "over-fetching-in-list": "warning",
 	"file-several-jobs": "warning",
 	"comment-long":      "info", "comment-tautology": "info", "comment-hedge": "info",
 	"comment-history": "info", "todo-no-owner": "info",

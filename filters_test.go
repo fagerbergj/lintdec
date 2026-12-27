@@ -114,6 +114,32 @@ func TestRuleEligibleDeterministicFilters(t *testing.T) {
 		{"lint-config-weakened", Unit{Kind: "LintConfig", Text: "severity: warning\n"}, true},
 		{"lint-config-weakened", Unit{Kind: "LintConfig", Text: "disabled: [gosec]\n"}, true},
 		{"lint-config-weakened", Unit{Kind: "LintConfig", Text: `{"rules": {"no-unused-vars": "error"}}`}, false},
+
+		{"n-plus-one-in-loop", Unit{Kind: "Function", Text: "func load(ids []int) { for _, id := range ids { db.QueryRow(\"SELECT id FROM u WHERE id=?\", id) } }"}, true},
+		{"n-plus-one-in-loop", Unit{Kind: "Function", Text: "async function sync(ids) { for (const id of ids) { await fetch('/u/' + id); } }"}, true},
+		{"n-plus-one-in-loop", Unit{Kind: "Function", Text: "function insertAll(db, rows) { rows.forEach(r => db.prepare('INSERT INTO t VALUES (?)').run(r)); }"}, true},
+		{"n-plus-one-in-loop", Unit{Kind: "Function", Text: "def sizes(paths):\n    return [os.stat(p).st_size for p in paths]"}, true},
+		{"n-plus-one-in-loop", Unit{Kind: "Function", Text: "func sum(xs []int) int { s := 0; for _, x := range xs { s += x }; return s }"}, false},
+		{"n-plus-one-in-loop", Unit{Kind: "Function", Text: "func getUser(id int) { db.QueryRow(\"SELECT id FROM u WHERE id=?\", id) }"}, false},
+
+		{"hot-path-reallocation", Unit{Kind: "Function", Text: "func matchAll(xs []string) { for _, x := range xs { re := regexp.MustCompile(\"^a+\"); re.MatchString(x) } }"}, true},
+		{"hot-path-reallocation", Unit{Kind: "Function", Text: "function Row({ d }) { return new Intl.DateTimeFormat('en-US').format(d); }"}, true},
+		{"hot-path-reallocation", Unit{Kind: "Function", Text: "def check(xs):\n    return [re.compile(r'\\d+').search(x) for x in xs]"}, true},
+		{"hot-path-reallocation", Unit{Kind: "Function", Text: "func add(a, b int) int { return a + b }"}, false},
+
+		{"unbounded-in-memory-cache", Unit{Kind: "Function", Text: "func handle(id string, v Data) { userCache[id] = v }"}, true},
+		{"unbounded-in-memory-cache", Unit{Kind: "Function", Text: "function track(reqId, job) { jobRegistry.set(reqId, job); }"}, true},
+		{"unbounded-in-memory-cache", Unit{Kind: "Function", Text: "func record(id string, v any) { sessions.Store(id, v) }"}, true},
+		{"unbounded-in-memory-cache", Unit{Kind: "Function", Text: "def remember(self, uid, val):\n    self.memo[uid] = val"}, true},
+		{"unbounded-in-memory-cache", Unit{Kind: "Function", Text: "func lookup(id string) Data { return userCache[id] }"}, false},
+		{"unbounded-in-memory-cache", Unit{Kind: "Function", Text: "func check(id string) bool { return userCache[id] == nil }"}, false},
+		{"unbounded-in-memory-cache", Unit{Kind: "Function", Text: "func add(a, b int) int { return a + b }"}, false},
+
+		{"over-fetching-in-list", Unit{Kind: "Function", Text: "func listDocs() { rows, _ := db.Query(\"SELECT * FROM docs\"); for rows.Next() {} }"}, true},
+		{"over-fetching-in-list", Unit{Kind: "Function", Text: "async function listSummaries() { const items = await prisma.doc.findMany(); return items.map(d => ({ id: d.id })); }"}, true},
+		{"over-fetching-in-list", Unit{Kind: "Function", Text: "def list_articles():\n    rows = db.execute('SELECT id, title, body, embedding FROM articles').fetchall()\n    return [r.title for r in rows]"}, true},
+		{"over-fetching-in-list", Unit{Kind: "Function", Text: "func getUserById(id string) { db.QueryRow(\"SELECT * FROM users WHERE id = $1\", id) }"}, false},
+		{"over-fetching-in-list", Unit{Kind: "Function", Text: "func listNames(xs []string) []string { return xs }"}, false},
 	}
 	for _, c := range cases {
 		r, ok := findRule(c.rule)
@@ -194,5 +220,12 @@ func TestBuildJobsSkipsIneligibleRules(t *testing.T) {
 	packedRule, _ := findRule("md-packed-paragraph")
 	if js := buildJobs(Unit{Kind: "Paragraph", File: "README.md", Start: 1, End: 1, Text: "Short paragraph. Two brief sentences."}, []Rule{packedRule}, nil); js != nil {
 		t.Errorf("short paragraph must skip md-packed-paragraph: %+v", js)
+	}
+	nPlusOne, _ := findRule("n-plus-one-in-loop")
+	hotRealloc, _ := findRule("hot-path-reallocation")
+	unboundedCache, _ := findRule("unbounded-in-memory-cache")
+	overFetch, _ := findRule("over-fetching-in-list")
+	if js := buildJobs(Unit{Kind: "Function", Start: 1, End: 4, Text: "func add(a, b int) int { return a + b }"}, []Rule{nPlusOne, hotRealloc, unboundedCache, overFetch}, nil); js != nil {
+		t.Errorf("clean function must skip performance/hygiene rules: %+v", js)
 	}
 }

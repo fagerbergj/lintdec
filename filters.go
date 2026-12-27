@@ -26,6 +26,13 @@ var (
 	retryRe            = regexp.MustCompile(`(?i)\b(?:retry|retries|retried|backoff|maxRetries|maxAttempts|retryCount|retryDelay)\b|\bfor\s*\{|\bfor\s*\(\s*;\s*;\s*\)|\bwhile\s*\(\s*(?:true|1)\s*\)|\bwhile\s+True\s*:|\bloop\s*\{`)
 	handRolledStdlibRe = regexp.MustCompile(`(?i)(?:base64|uuid|guid|csv|urlencode|querystring|query_?string|parse_?query|escape_?html|unescape_?html|html_?escape|parse_?iso|iso_?8601|deep_?equal|parse_?args|parse_?flags|os\.Args|process\.argv|sys\.argv|0123456789abcdef|ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789|&amp;|&lt;|&gt;)`)
 	lintConfigWeakRe   = regexp.MustCompile(`(?i)(?:\boff\b|\bwarn(?:ing)?\b|\bdisabl(?:e|ed)\b|\bignore[sd]?\b|\bexclude|no-?check|[:,]\s*[01]\b)`)
+	loopCueRe          = regexp.MustCompile(`\b(?:for|while|loop)\b|\.(?:forEach|map|flatMap|reduce|filter)\s*\(`)
+	loopIORe           = regexp.MustCompile(`(?i)(?:\.(?:query|queryRow|queryContext|exec|execContext|prepare|prepareContext|execute|executemany|fetchone|fetchall|findOne|findUnique|findMany|findFirst|create|update|upsert|delete|get|post|put|patch|fetch|do|send|call|invoke|stat|lstat|readFile|readFileSync|open|readdir|access)\s*\(|\b(?:fetch|axios|http\.Get|http\.Post|http\.Do|requests\.(?:get|post|put|patch|delete|request)|httpx\.|urllib\.|os\.(?:Stat|Lstat|ReadFile|Open|ReadDir)|fs\.(?:promises\.)?(?:stat|lstat|readFile|readFileSync|readdir|access|open)|pathlib\.Path|SELECT\s+|INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM)\b)`)
+	hotReallocRe       = regexp.MustCompile(`(?i)(?:\bregexp\.(?:Must)?Compile(?:POSIX)?\s*\(|\bregexp\.Match(?:String|Reader)?\s*\(|\bnew\s+(?:RegExp|Intl\.(?:DateTimeFormat|NumberFormat|Collator|RelativeTimeFormat|PluralRules|ListFormat|Segmenter)|Ajv|TextEncoder|TextDecoder)\s*\(|\bre\.compile\s*\(|\bRegex::new\s*\(|\bPattern\.compile\s*\(|\bnew\s+Regex\s*\(|\btemplate\.(?:Must|New)\s*\(|\b(?:ajv|zod|yup)\.compile\s*\(|\bjsonschema\.(?:Draft\w*Validator|Validator)\s*\(|\bDateTimeFormatter\.ofPattern\s*\(|\bSimpleDateFormat\s*\()`)
+	cacheStoreRe       = regexp.MustCompile(`(?i)\b\w*(?:cache|memo|store|registry|sessions?|tokens?|jobs?|clients?|conns?|connections?|buckets?|limiters?|seen|visited|pending|inflight|in_flight|active|entries|records|by_?id|lookup|index|map|table|pool)\w*\b`)
+	cacheWriteRe       = regexp.MustCompile(`(?:\.(?:set|add|put|insert|Store|LoadOrStore|setdefault|push|append)\s*\(|\[[^\]\n]+\]\s*=[^=])`)
+	overFetchQueryRe   = regexp.MustCompile(`(?i)(?:\bSELECT\s+\*\s+FROM\b|\bSELECT\s+[^\n;]{0,200}\b(?:body|content|payload|raw_?json|blob|embedding|transcript|html|markdown|document|metadata|snapshot|diff|log|text|data)\b|\.(?:findMany|findAll|find|select|all|list|query|queryAll|scan)\s*\()`)
+	overFetchListCueRe = regexp.MustCompile(`(?i)(?:\b(?:list|summaries|summary|search|feed|browse|preview|index|paginate|entries|items|rows|records|results|all)\b|\.(?:map|forEach)\s*\(|\bfor\b)`)
 )
 
 // ruleFilters maps rule IDs to deterministic pre-filters; suppression-no-reason filters by construction via Directive kind.
@@ -38,17 +45,23 @@ var ruleFilters = map[string]func(Unit) bool{
 	"md-one-sided-alternatives": func(u Unit) bool {
 		return altRefRe.MatchString(u.Text) && (isADRDoc(u) || isRFCDoc(u) || altHeadingRe.MatchString(u.Text))
 	},
-	"md-adr-many-decisions":  isADRDoc,
-	"md-adr-no-cost":         isADRDoc,
-	"md-rfc-no-ask":          isRFCDoc,
-	"test-ignored-no-reason": func(u Unit) bool { return testSkipRe.MatchString(u.Text) },
-	"test-over-mocked":       func(u Unit) bool { return isOverMockCandidate(u.Text) },
-	"test-shared-state":      func(u Unit) bool { return testSharedStateRe.MatchString(u.Text) },
-	"md-no-remediation":      func(u Unit) bool { return remediationHeadRe.MatchString(firstNonEmptyLine(u.Text)) },
-	"md-packed-paragraph":    func(u Unit) bool { return isPackedParagraphCandidate(u.Text) },
-	"unbounded-retry":        func(u Unit) bool { return retryRe.MatchString(u.Text) },
-	"hand-rolled-stdlib":     func(u Unit) bool { return u.End-u.Start+1 >= 8 && handRolledStdlibRe.MatchString(u.Text) },
-	"lint-config-weakened":   func(u Unit) bool { return lintConfigWeakRe.MatchString(u.Text) },
+	"md-adr-many-decisions":     isADRDoc,
+	"md-adr-no-cost":            isADRDoc,
+	"md-rfc-no-ask":             isRFCDoc,
+	"test-ignored-no-reason":    func(u Unit) bool { return testSkipRe.MatchString(u.Text) },
+	"test-over-mocked":          func(u Unit) bool { return isOverMockCandidate(u.Text) },
+	"test-shared-state":         func(u Unit) bool { return testSharedStateRe.MatchString(u.Text) },
+	"md-no-remediation":         func(u Unit) bool { return remediationHeadRe.MatchString(firstNonEmptyLine(u.Text)) },
+	"md-packed-paragraph":       func(u Unit) bool { return isPackedParagraphCandidate(u.Text) },
+	"unbounded-retry":           func(u Unit) bool { return retryRe.MatchString(u.Text) },
+	"hand-rolled-stdlib":        func(u Unit) bool { return u.End-u.Start+1 >= 8 && handRolledStdlibRe.MatchString(u.Text) },
+	"lint-config-weakened":      func(u Unit) bool { return lintConfigWeakRe.MatchString(u.Text) },
+	"n-plus-one-in-loop":        func(u Unit) bool { return loopCueRe.MatchString(u.Text) && loopIORe.MatchString(u.Text) },
+	"hot-path-reallocation":     func(u Unit) bool { return hotReallocRe.MatchString(u.Text) },
+	"unbounded-in-memory-cache": func(u Unit) bool { return cacheStoreRe.MatchString(u.Text) && cacheWriteRe.MatchString(u.Text) },
+	"over-fetching-in-list": func(u Unit) bool {
+		return overFetchQueryRe.MatchString(u.Text) && overFetchListCueRe.MatchString(u.Text)
+	},
 }
 
 func ruleEligible(r Rule, u Unit) bool {

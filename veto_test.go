@@ -43,6 +43,16 @@ func TestVetoRuleBuildsExceptionQuestion(t *testing.T) {
 	if _, ok := vetoRule(todo); ok {
 		t.Fatal("todo-no-owner should not have a veto rule")
 	}
+	for _, id := range []string{"n-plus-one-in-loop", "hot-path-reallocation", "unbounded-in-memory-cache", "over-fetching-in-list"} {
+		r, found := findRule(id)
+		if !found {
+			t.Fatalf("missing rule %q", id)
+		}
+		v, ok := vetoRule(r)
+		if !ok || v.ID != id+"~veto" || v.Scope != "question" || !strings.Contains(v.Rubric, "TARGET") {
+			t.Fatalf("vetoRule(%s) = (%+v, %v)", id, v, ok)
+		}
+	}
 }
 
 func TestDefaultOffRulesNeedAnExplicitRequest(t *testing.T) {
