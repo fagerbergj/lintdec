@@ -33,10 +33,8 @@ type client struct {
 	thresholdSet bool
 	calibrate    bool
 	httpc        *http.Client
-	// retryDelay overrides the production backoff between retry attempts
-	// (attempt is 1-based, rateLimited reports a 429/503). Tests set it to
-	// zero so retry paths exercise the same attempt logic without sleeping
-	// through real backoffs; nil keeps defaultRetryDelay.
+	// retryDelay overrides the production backoff (1-based attempt, 429/503
+	// flag); tests set it to zero, nil keeps defaultRetryDelay.
 	retryDelay func(attempt int, rateLimited bool) time.Duration
 }
 
