@@ -12,7 +12,6 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/huh/v2"
 	"github.com/charmbracelet/colorprofile"
-	"github.com/mattn/go-runewidth"
 )
 
 type modelChoice struct {
@@ -53,15 +52,8 @@ func modelList(c Config) int {
 		fmt.Println("no providers configured; run: lintdec provider add")
 		return 0
 	}
-	names := make([]string, 0, len(c.Providers))
-	for n := range c.Providers {
-		names = append(names, n)
-	}
-	slices.Sort(names)
-	width := 12
-	for _, name := range names {
-		width = max(width, runewidth.StringWidth(cleanText(name)))
-	}
+	names := sortedProviderNames(c)
+	width := nameWidth(names, 12)
 	interactive := terminal(os.Stdout)
 	if interactive {
 		fmt.Printf("\n  %s\n\n", paint("MODELS", bold, colorEnabled(true)))
@@ -89,11 +81,7 @@ func modelList(c Config) int {
 }
 
 func savedModelChoices(c Config) []modelChoice {
-	names := make([]string, 0, len(c.Providers))
-	for n := range c.Providers {
-		names = append(names, n)
-	}
-	slices.Sort(names)
+	names := sortedProviderNames(c)
 	var out []modelChoice
 	for _, name := range names {
 		for _, m := range c.Providers[name].Models {

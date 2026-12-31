@@ -464,20 +464,33 @@ func (s *providerSetup) save(c *Config, tested bool) int {
 	return 0
 }
 
-func providerList(c Config) int {
-	if len(c.Providers) == 0 {
-		fmt.Println("no providers configured; add one: lintdec provider add")
-		return 0
-	}
+// sortedProviderNames lists provider names in stable order for listing
+// and picking UIs (map iteration order is not stable).
+func sortedProviderNames(c Config) []string {
 	names := make([]string, 0, len(c.Providers))
 	for n := range c.Providers {
 		names = append(names, n)
 	}
 	slices.Sort(names)
-	width := 12
+	return names
+}
+
+// nameWidth is the display width needed for names, at least min.
+func nameWidth(names []string, min int) int {
+	width := min
 	for _, name := range names {
 		width = max(width, runewidth.StringWidth(cleanText(name)))
 	}
+	return width
+}
+
+func providerList(c Config) int {
+	if len(c.Providers) == 0 {
+		fmt.Println("no providers configured; add one: lintdec provider add")
+		return 0
+	}
+	names := sortedProviderNames(c)
+	width := nameWidth(names, 12)
 	interactive := terminal(os.Stdout)
 	if interactive {
 		fmt.Printf("\n  %s\n\n", paint("PROVIDERS", bold, colorEnabled(true)))
@@ -509,13 +522,8 @@ func providerPick(c *Config) int {
 	if len(c.Providers) == 0 {
 		return providerAdd(c, nil)
 	}
-	names := make([]string, 0, len(c.Providers))
-	width := 8
-	for name := range c.Providers {
-		names = append(names, name)
-		width = max(width, runewidth.StringWidth(cleanText(name)))
-	}
-	slices.Sort(names)
+	names := sortedProviderNames(*c)
+	width := nameWidth(names, 8)
 	color := colorEnabled(terminal(os.Stdout))
 	fmt.Printf("\n  %s\n\n", paint("CHOOSE A PROVIDER", bold, color))
 	defaultChoice := ""
