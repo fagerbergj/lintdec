@@ -84,7 +84,7 @@ func TestCostTracksRetryAndAllFollowups(t *testing.T) {
 	var totals costAccumulator
 	r1, _ := findRule("comment-long")
 	r2, _ := findRule("todo-no-owner")
-	cl := &client{base: srv.URL, model: "test-model", httpc: srv.Client(), costs: &totals, trustCost: true}
+	cl := &client{base: srv.URL, model: "test-model", httpc: srv.Client(), costs: &totals, trustCost: true, retryDelay: noRetryDelay}
 	verdicts, err := runWithRetry(context.Background(), cl, job{unit: Unit{File: "a.go", Kind: "Comment", Start: 1, End: 1, Text: "// TODO"}, rules: []Rule{r1, r2}})
 	if err != nil || len(verdicts) != 2 {
 		t.Fatalf("verdicts=%v err=%v", verdicts, err)

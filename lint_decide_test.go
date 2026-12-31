@@ -16,6 +16,35 @@ import (
 	"time"
 )
 
+// noRetryDelay keeps retry-path tests on the real attempt logic without
+// sleeping through production backoffs. Tests asserting cancellation
+// during a wait (TestRunWithRetryHonorsCancel) deliberately omit it.
+func noRetryDelay(int, bool) time.Duration { return 0 }
+
+func TestRetryDelayDefaultsAndOverride(t *testing.T) {
+	if got := defaultRetryDelay(1, false); got != 2*time.Second {
+		t.Errorf("attempt 1: %v, want 2s", got)
+	}
+	if got := defaultRetryDelay(2, false); got != 8*time.Second {
+		t.Errorf("attempt 2: %v, want 8s", got)
+	}
+	if got := defaultRetryDelay(1, true); got != 6*time.Second {
+		t.Errorf("attempt 1 (429): %v, want 6s", got)
+	}
+	if got := defaultRetryDelay(2, true); got != 12*time.Second {
+		t.Errorf("attempt 2 (429): %v, want 12s", got)
+	}
+	cl := &client{retryDelay: func(attempt int, rateLimited bool) time.Duration {
+		return time.Duration(attempt) * time.Second
+	}}
+	if got := cl.retryWait(2, err429{msg: "rate limited"}); got != 2*time.Second {
+		t.Errorf("override: %v, want 2s", got)
+	}
+	if got := (&client{}).retryWait(1, errors.New("boom")); got != 2*time.Second {
+		t.Errorf("nil override should keep default: %v, want 2s", got)
+	}
+}
+
 func TestCacheKeysIncludeProviderEndpoint(t *testing.T) {
 	unit := Unit{File: "a.go", Kind: "Comment", Start: 1, End: 1, Text: "// x"}
 	cache := newCache(true)
@@ -442,7 +471,7 @@ func TestSystemOnePartialRetryKeepsSucceededVerdicts(t *testing.T) {
 
 	r1, _ := findRule("comment-tautology")
 	r2, _ := findRule("todo-no-owner")
-	cl := &client{base: srv.URL, protocol: "systemone", model: "clef", threshold: 0.75, httpc: srv.Client()}
+	cl := &client{base: srv.URL, protocol: "systemone", model: "clef", threshold: 0.75, httpc: srv.Client(), retryDelay: noRetryDelay}
 	j := job{unit: Unit{Kind: "Comment", File: "a.go", Start: 1, End: 1, Text: "// TODO"}, rules: []Rule{r1, r2}}
 	got, err := runWithRetry(context.Background(), cl, j)
 	if err != nil || len(got) != 2 {
@@ -474,7 +503,7 @@ func TestRunPoolReportsPartialVerdictsWhenSiblingErrors(t *testing.T) {
 	r1, _ := findRule("todo-no-owner")
 	r2, _ := findRule("comment-long")
 	u := Unit{Kind: "Comment", File: "a.go", Start: 1, End: 1, Text: "// TODO: fix"}
-	cl := &client{base: srv.URL, protocol: "systemone", model: "clef", threshold: 0.75, httpc: srv.Client()}
+	cl := &client{base: srv.URL, protocol: "systemone", model: "clef", threshold: 0.75, httpc: srv.Client(), retryDelay: noRetryDelay}
 	res := runPool(context.Background(), []job{{unit: u, rules: []Rule{r1, r2}}}, lintOpts{workers: 1, quiet: true}, cl, &cache{dir: t.TempDir(), on: true}, newProgress(1, true), map[string][]string{"a.go": {u.Text}}, nil)
 	if res.errs != 1 || len(res.erroredKeys) != 1 || len(res.findings) != 1 || res.findings[0].Rule != "todo-no-owner" {
 		t.Fatalf("want 1 finding + 1 error for sibling failure: errs=%d errored=%v findings=%+v", res.errs, res.erroredKeys, res.findings)

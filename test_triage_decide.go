@@ -304,10 +304,7 @@ func runTriageWithRetry(ctx context.Context, cl *client, prompt string) (triageV
 	var err error
 	for attempt := range 3 {
 		if attempt > 0 {
-			wait := time.Duration(attempt*attempt) * 2 * time.Second
-			if _, ok := errors.AsType[err429](err); ok {
-				wait = time.Duration(attempt) * 6 * time.Second
-			}
+			wait := cl.retryWait(attempt, err)
 			select {
 			case <-time.After(wait):
 			case <-ctx.Done():

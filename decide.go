@@ -33,6 +33,11 @@ type client struct {
 	thresholdSet bool
 	calibrate    bool
 	httpc        *http.Client
+	// retryDelay overrides the production backoff between retry attempts
+	// (attempt is 1-based, rateLimited reports a 429/503). Tests set it to
+	// zero so retry paths exercise the same attempt logic without sleeping
+	// through real backoffs; nil keeps defaultRetryDelay.
+	retryDelay func(attempt int, rateLimited bool) time.Duration
 }
 
 var errBudgetExhausted = errors.New("model request budget exhausted")
@@ -569,6 +574,24 @@ func (c *cache) put(k string, v Verdict) {
 	c.putJSON(k, v)
 }
 
+// defaultRetryDelay is the production backoff before retry attempt
+// (1-based): quadratic seconds, stretched for rate-limit errors.
+func defaultRetryDelay(attempt int, rateLimited bool) time.Duration {
+	if rateLimited {
+		return time.Duration(attempt) * 6 * time.Second
+	}
+	return time.Duration(attempt*attempt) * 2 * time.Second
+}
+
+// retryWait returns the delay before retry attempt, honoring a test override.
+func (c *client) retryWait(attempt int, err error) time.Duration {
+	_, rateLimited := errors.AsType[err429](err)
+	if c.retryDelay != nil {
+		return c.retryDelay(attempt, rateLimited)
+	}
+	return defaultRetryDelay(attempt, rateLimited)
+}
+
 // runWithRetry calls the model for the batch with up to three attempts,
 // keeping any partial verdicts returned before a transient failure.
 func runWithRetry(ctx context.Context, c *client, j job) (map[string]Verdict, error) {
@@ -577,10 +600,7 @@ func runWithRetry(ctx context.Context, c *client, j job) (map[string]Verdict, er
 	var err error
 	for attempt := range 3 {
 		if attempt > 0 {
-			wait := time.Duration(attempt*attempt) * 2 * time.Second
-			if _, ok := err.(err429); ok {
-				wait = time.Duration(attempt) * 6 * time.Second
-			}
+			wait := c.retryWait(attempt, err)
 			select {
 			case <-time.After(wait):
 			case <-ctx.Done():
