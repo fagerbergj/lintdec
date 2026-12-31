@@ -1,6 +1,6 @@
 # Authentication
 
-Run `lintdec provider add` to add a provider. Set `LINTDEC_ACCESSIBLE=1` for plain prompts.
+This page covers how `lintdec` authenticates with providers: API keys, browser sign-in, browser OIDC, and workload identity. Run `lintdec provider add` to add a provider. Set `LINTDEC_ACCESSIBLE=1` for plain prompts.
 
 ## OpenRouter
 
@@ -21,10 +21,10 @@ For another identity provider, choose **Custom OIDC** and provide its HTTPS issu
 
 ## Other providers
 
-OpenAI and local/custom endpoints are also available. Local/custom endpoints can use chat or System One decision models, with or without an API key.
+OpenAI and local/custom endpoints are also available. Local/custom endpoints can use chat (`openai`) or decision (`systemone`) models, with or without an API key.
 
 ## Credential storage and removal
 
-New API keys and browser OIDC refresh tokens require an available OS keychain. Plaintext keys in older config files are not automatically migrated. Provider configuration lives in `~/.config/lintdec/config.json`; don't put credentials in `lintdec.yaml`.
+New API keys and browser OIDC refresh tokens require an available OS keychain. Plaintext keys in older config files are not automatically migrated. Provider configuration lives in `$XDG_CONFIG_HOME/lintdec/config.json` when `XDG_CONFIG_HOME` is set, otherwise `~/.config/lintdec/config.json`; don't put credentials in `lintdec.yaml`. Run `lintdec provider test [name] [model]` to check a saved provider's connection.
 
 Removing an OpenRouter provider does not revoke a browser-created key; revoke it in [OpenRouter settings](https://openrouter.ai/settings/keys). Removing a provider does not remove its shared OIDC session; revoke that with the identity provider when needed.

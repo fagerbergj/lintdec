@@ -15,6 +15,8 @@ Every rule cites a published primary source (`lintdec --list-rules`). Findings a
 
 Default scans cover **Go, TypeScript, JavaScript, Python, Rust, Shell, Java, C/C++, C#, Kotlin, Swift**, common linter configs, and **Markdown**.
 
+Seven rules are off by default: `comment-history`, `file-several-jobs`, `incomplete-assertion`, `md-two-names`, `name-mismatch`, `stub-body`, and `swallowed-error`. Enable one with `--rules <id>` or `- on: <id>` in `lintdec.yaml`; `lintdec --list-rules` marks each rule `on` or `off`.
+
 ## Example output
 
 ```text
@@ -51,7 +53,7 @@ lintdec provider add
 Choose **OpenRouter** → **Quick setup** to sign in via browser and configure Jev, a fast decision model (`systemone` protocol). After the connection test succeeds, pick a model (press `/` to filter).
 
 - **Re-select a model**: `lintdec model openrouter` (or `lintdec model` for saved models).
-- **Other providers**: OpenAI and local/custom endpoints work with either `systemone` decision models or standard `openai` chat models.
+- **Other providers**: OpenAI uses standard `openai` chat models. Local/custom endpoints work with either `systemone` decision models or standard `openai` chat models.
 - **Auth details**: See [docs/authentication.md](docs/authentication.md) for API keys, browser OIDC, workload identity, and credential removal.
 
 ### 3. Run
@@ -85,7 +87,18 @@ lintdec doctor --fix .             # write hardened configs and diff-gated CI
 | **Shell** | `shellcheck` |
 | **Repo-wide** | Inline suppression hygiene and GitHub Actions CI wiring |
 
-With `--fix`, `lintdec doctor` uses a configured chat (`openai`-protocol) model to generate or harden standalone linter configs and diff-gated `.github/workflows/*.y*ml` files after pre-write validation. Shared manifests (`pyproject.toml`, `tsconfig*.json`, `lintdec.yaml`) are never overwritten.
+With `--fix`, `lintdec doctor` uses a configured chat (`openai`-protocol) model to generate or harden standalone linter configs and diff-gated `.github/workflows/*.y*ml` files after pre-write validation. Shared manifests (`pyproject.toml`, `tsconfig*.json`, `lintdec.yaml`) are never overwritten. `lintdec doctor` exits `0` with no findings, `1` with findings, and `2` on error.
+
+## Test triage (`lintdec test-triage`)
+
+`lintdec test-triage` reads per-test coverage JSON (schema version 1) and reports overlapping tests that add little unique coverage. It classifies each candidate as `delete`, `merge`, or `keep` with a decision model. The report is advisory; it deletes nothing.
+
+```sh
+lintdec test-triage --coverage coverage.json
+lintdec test-triage --coverage coverage.json --out jsonl --all
+```
+
+By default, output lists only `delete` and `merge` decisions. Pass `--all` to include `keep`. See [docs/reference.md](docs/reference.md#test-triage) for thresholds, the coverage format, and exit codes.
 
 ## Project policy (`lintdec.yaml`)
 
@@ -99,6 +112,8 @@ rules:
 exclude:
   - '**/fixtures/**'
 ```
+
+Supported keys are `severity`, `provider`, `model`, `rules`, `include`, and `exclude`. Under `rules`, `- on: <id>` enables a rule (including a default-off rule) and `- off: <id>` disables one; a bare `- <id>` entry also disables the rule.
 
 Settings resolve in this order, highest priority first:
 
