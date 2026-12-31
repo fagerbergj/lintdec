@@ -88,7 +88,7 @@ Each rule has a fixed severity (`error`, `warning`, or `info`) and a tuned confi
 
 - **Input**: schema version 1 JSON with `root` and `tests[]`; each test carries `file`, `name`, `line`, and a `covered` map of covered lines and branches per file. `--root` overrides the report's `root`.
 - **Candidate**: a test whose covered units overlap a peer by at least `--min-overlap` (default `0.90`) and add at most `--max-unique` unique units (default `0`). `--cross-file` matches peers across files; by default, peers share a file. `--diff <ref>` limits targets to tests touched since the merge base with `<ref>`.
-- **Decision**: `delete` and `merge` verdicts below `--min-confidence` (default `0.65`) become `keep`. Output hides `keep` decisions unless `--all` is passed. `--out` accepts `text`, `jsonl`, or `json`.
+- **Decision**: `delete` and `merge` verdicts below `--min-confidence` (default `0.65`) become `keep`, except verdicts that omit confidence. Output hides `keep` decisions unless `--all` is passed. `--out` accepts `text`, `jsonl`, or `json`.
 - **Exit codes**: `0` for advisory completion, `2` for an error or incomplete run, and `130` when interrupted.
 
 ## `lintdec doctor` rules and `--fix` safety
