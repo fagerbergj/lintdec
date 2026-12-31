@@ -88,16 +88,35 @@ type browserIssuer struct {
 	leaks                                                                                                                                                atomic.Int32
 }
 
+// sharedBrowserKey generates one RSA-2048 key for all issuers. Signing
+// only reads the key, and the wrong-signature cases generate their own
+// distinct key in sign(), so sharing it changes no behavior — it just
+// stops ~90 subtests each paying ~100ms of prime generation. The lock
+// test that runs the test binary as a child process never builds an
+// issuer, so no cross-process sharing is involved.
+var (
+	sharedIssuerKey     *rsa.PrivateKey
+	sharedIssuerKeyErr  error
+	sharedIssuerKeyOnce sync.Once
+)
+
+func sharedBrowserKey(t *testing.T) *rsa.PrivateKey {
+	t.Helper()
+	sharedIssuerKeyOnce.Do(func() {
+		sharedIssuerKey, sharedIssuerKeyErr = rsa.GenerateKey(rand.Reader, 2048)
+	})
+	if sharedIssuerKeyErr != nil {
+		t.Fatal(sharedIssuerKeyErr)
+	}
+	return sharedIssuerKey
+}
+
 func newBrowserIssuer(t *testing.T) *browserIssuer {
 	t.Helper()
 	if runtime.GOOS == "windows" {
 		t.Skip("OIDC browser login is unavailable on Windows")
 	}
-	key, err := rsa.GenerateKey(rand.Reader, 2048)
-	if err != nil {
-		t.Fatal(err)
-	}
-	m := &browserIssuer{t: t, key: key, refresh: "refresh-secret-0", pkceMethods: []string{"S256"}}
+	m := &browserIssuer{t: t, key: sharedBrowserKey(t), refresh: "refresh-secret-0", pkceMethods: []string{"S256"}}
 	m.server = httptest.NewTLSServer(http.HandlerFunc(m.handle))
 	t.Cleanup(m.server.Close)
 	return m
