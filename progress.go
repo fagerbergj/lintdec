@@ -22,7 +22,6 @@ type progress struct {
 	done      int
 	inflight  int
 	cached    int
-	skipped   int
 	start     time.Time
 	calls     int
 	last      string
