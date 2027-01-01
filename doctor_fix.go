@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"encoding/xml"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"os/exec"
@@ -45,17 +47,19 @@ Given a repository's detected stacks, doctor audit findings, package.json depend
 {"summary": "<1-sentence summary>", "files": [{"path": "<relative path>", "content": "<complete file content>"}]}
 
 Rules:
-1. Emit ONLY standalone linter/typechecker configs (.golangci.yml, eslint.config.mjs, .oxlintrc.json, biome.json, ruff.toml, mypy.ini, pyrightconfig.json, .shellcheckrc) and GitHub Actions workflows (.github/workflows/*.yml). NEVER emit shared project manifests (pyproject.toml, tsconfig.json, package.json, lintdec.yaml) or application source code.
+1. Emit ONLY standalone linter/typechecker configs (.golangci.yml, eslint.config.mjs, .oxlintrc.json, biome.json, ruff.toml, mypy.ini, pyrightconfig.json, .shellcheckrc, detekt.yml, lint.xml) and GitHub Actions workflows (.github/workflows/*.yml). NEVER emit shared project manifests (pyproject.toml, tsconfig.json, package.json, build.gradle, build.gradle.kts, settings.gradle, settings.gradle.kts, lintdec.yaml) or application source code.
 2. For TS/JS: if eslint is NOT listed in package.json dependencies/devDependencies, emit .oxlintrc.json (zero-dependency Oxlint) instead of eslint.config.* with uninstalled imports. When editing an existing ESLint flat config, place reportUnusedDisableDirectives: "error" inside linterOptions (NEVER inside rules), and never reference plugins not installed in package.json.
 3. For Go: emit v2 .golangci.yml (version: "2", run.timeout: 5m, relative-path-mode: gomod, linters.default: standard plus bodyclose/copyloopvar/errorlint/gocritic/gosec/makezero/modernize/nilerr/nilnesserr/nilnil/noctx/nolintlint, govet enable-all minus fieldalignment, exclusions generated: strict / warn-unused: true / presets: [], issues max-issues-per-linter: 0 / max-same-issues: 0 / uniq-by-line: false) and run golangci/golangci-lint-action@v9 with --new-from-merge-base=origin/${{ github.base_ref }} gated on if: github.event_name == 'pull_request' (or bare --new-from-merge-base).
 4. For Python and Shell: put Ruff in ruff.toml (extend-select = ["E", "F", "I", "B", "UP", "SIM", "FURB", "RUF"], ignore = ["E501"]), Mypy in mypy.ini (strict = True, warn_unused_configs = True, warn_redundant_casts = True, warn_unused_ignores = True, strict_equality = True), and ShellCheck in .shellcheckrc (external-sources=true, source-path=SCRIPTDIR; never blanket-disable SC2086).
-5. For CI workflows: prefer adding a dedicated .github/workflows/lint.yml over modifying existing release/deploy workflows; NEVER downgrade an existing passing whole-tree lint command to diff-only (tighten with --max-warnings 0); compute changed files inline with bash mapfile -t files < <(git diff --name-only --diff-filter=ACMR ...) instead of steps.*.outputs.* indirection; prefer official actions over curl/wget | sh; never use pull_request_target, permissions: write-all, || true, or continue-on-error: true; and read language versions from manifests (e.g. go-version-file: go.mod).
-6. Do not rewrite any existing file that was marked omitted or truncated in the prompt.`
+5. For Kotlin / Android: emit standalone detekt.yml (build.maxIssues: 0, potential-bugs / exceptions / coroutines active) or Android lint.xml; never edit build.gradle(.kts) directly.
+6. For CI workflows: prefer adding a dedicated .github/workflows/lint.yml over modifying existing release/deploy workflows; NEVER downgrade an existing passing whole-tree lint command to diff-only (tighten with --max-warnings 0); compute changed files inline with bash mapfile -t files < <(git diff --name-only --diff-filter=ACMR ...) instead of steps.*.outputs.* indirection; prefer official actions over curl/wget | sh; never use pull_request_target, permissions: write-all, || true, or continue-on-error: true; and read language versions from manifests (e.g. go-version-file: go.mod).
+7. Do not rewrite any existing file that was marked omitted or truncated in the prompt.`
 
 // doctorSharedManifests carry build, dependency, or policy settings alongside lint config;
 // --fix refuses them so standalone files (ruff.toml, mypy.ini, etc.) are written instead.
 var doctorSharedManifests = map[string]bool{
 	"pyproject.toml": true, "lintdec.yaml": true, "lintdec.yml": true,
+	"build.gradle": true, "build.gradle.kts": true, "settings.gradle": true, "settings.gradle.kts": true,
 }
 
 var doctorExtraWritable = map[string]bool{
@@ -406,6 +410,16 @@ func defaultValidateDoctorContent(root, rel string, content []byte) (string, err
 			return "", errors.New("invalid JSON syntax")
 		}
 		return "json valid", nil
+	case base == "lint.xml":
+		dec := xml.NewDecoder(bytes.NewReader(content))
+		for {
+			if _, err := dec.Token(); err != nil {
+				if errors.Is(err, io.EOF) {
+					return "xml valid", nil
+				}
+				return "", fmt.Errorf("invalid XML syntax: %w", err)
+			}
+		}
 	case strings.HasPrefix(base, ".golangci."):
 		return validateGolangciConfig(root, base, content)
 	case base == "eslint.config.js" || base == "eslint.config.mjs" || base == "eslint.config.cjs":

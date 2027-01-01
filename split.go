@@ -40,6 +40,8 @@ var lintConfigNames = map[string]bool{
 	"lintdec.yaml": true, "lintdec.yml": true,
 	"clippy.toml": true, ".clippy.toml": true,
 	".shellcheckrc": true,
+	"detekt.yml": true, "detekt.yaml": true, "detekt-config.yml": true, "detekt-config.yaml": true,
+	"lint.xml": true,
 }
 
 var pyprojectLintTools = map[string]bool{
