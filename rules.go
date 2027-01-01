@@ -173,6 +173,27 @@ var rules = []Rule{
 	{"sql-dangerous-cascade", "ON DELETE CASCADE can erase financial or audit history", []string{"SQLTable"}, "whole",
 		"The table (in TARGET or a related ALTER TABLE statement in CONTEXT) declares ON DELETE CASCADE on a foreign key in a financial, billing, payment, invoice, order, ledger, subscription, compliance, or audit-history table (or from a user, account, product, plan, or config parent into a historical record), so deleting a parent row silently erases history instead of using RESTRICT or SET NULL. Cascading deletes into ephemeral or tightly owned child records (such as sessions, tokens, cart items, preferences, or join rows) is not a finding.",
 		"Database Deslop, Rule #5 (Choose every ON DELETE deliberately): never cascade deletes from users, catalog, or config tables into payments, invoices, ledgers, or audit records https://dbdeslop.com/#rule-5"},
+	{"ui-slop-chrome", "decorative AI-slop chrome replaces layout hierarchy or platform depth", []string{"Function"}, "whole",
+		"The UI component uses generic decorative chrome instead of layout hierarchy or platform-native surfaces: 2-4px colored left-border accent stripes on cards/list items with no semantic state, frosted backdrop-blur over a solid page background, purple/indigo-to-cyan/pink gradient headlines (bg-clip-text) or CTAs outside a brand token, or web-style Brush gradients and heavy drop shadows (>=8dp shadowElevation) on routine Material 3 cards/buttons where tonal surfaceContainer roles belong.",
+		"Android Developers, Material 3 Surface API (shadow creep & tonal elevation): \"To prevent shadow creep, only apply shadow elevation when absolutely necessary\" https://developer.android.com/reference/kotlin/androidx/compose/material3/Surface.composable"},
+	{"ui-slop-copy", "UI text uses hollow AI marketing buzzwords", []string{"Function"}, "whole",
+		"A user-facing UI heading, subtitle, button, or helper string uses hollow marketing buzzwords (such as supercharge, seamless, elevate your, unleash, harness the power, next-generation, cutting-edge, revolutionize, transform your, 10x your, or unlock the power) instead of naming the concrete user task.",
+		"Lab Twelve, Why AI-Generated Websites All Look the Same: ban stock marketing buzzwords in UI copy and describe the specific job to be done https://labtwelve.dev/blog/why-ai-generated-websites-look-the-same"},
+	{"ui-dead-control", "interactive UI control is a dead no-op or placeholder", []string{"Function"}, "whole",
+		"A rendered button, link, or clickable control does nothing when activated (empty onClick handler, href=\"#\", or a \"Coming soon\" placeholder) or is permanently disabled with no path to enable it.",
+		"prg.sh, Why Your AI Keeps Building the Same Purple Gradient Website: generated UIs often ship non-functional controls that look interactive without working behavior https://prg.sh/ramblings/Why-Your-AI-Keeps-Building-the-Same-Purple-Gradient-Website"},
+	{"ui-missing-states", "stateful UI renders only the happy path or unguarded numeric state", []string{"Function"}, "whole",
+		"A data-fetching web component or stateful Compose screen renders only the success branch without handling loading, empty, or error states — or formats a potentially non-finite/missing numeric or profile value directly so users see NaN or fake zeros as if they were real data.",
+		"Nielsen Norman Group, Designing Empty States in Complex Applications: distinguish loading, error, and genuinely empty states and never display inaccurate status during load https://www.nngroup.com/articles/empty-state-interface-design/"},
+	{"compose-hardcoded-color", "Compose screen hardcodes literal colors instead of MaterialTheme.colorScheme", []string{"Function"}, "whole",
+		"A non-theme Jetpack Compose screen or component sets surface, card, text, or icon colors with hardcoded Color(0x...) or Color.White/Black/Gray/Red/Blue literals instead of MaterialTheme.colorScheme.* tonal roles and paired on* content colors, breaking dark mode and contrast pairing.",
+		"Android Developers, Material Design 3 in Compose: access colors through MaterialTheme.colorScheme and paired on* roles so dark mode and accessible contrast hold across screens https://developer.android.com/develop/ui/compose/designsystems/material3"},
+	{"compose-layout-clipping", "Compose layout risks clipping form fields, Scaffold bars, or wrapped text", []string{"Function"}, "whole",
+		"A Compose layout can clip or obscure interactive content on compact screens or when the keyboard opens: a multi-field form Column with 3+ text inputs lacking verticalScroll/LazyColumn and imePadding, a Scaffold content lambda ignoring its innerPadding, or a fixed Modifier.width(...) squeezing a text label.",
+		"Android Developers, Set up window insets in Jetpack Compose: apply Scaffold innerPadding and pair scrollable forms with imePadding so bars and the keyboard never obscure content https://developer.android.com/develop/ui/compose/system/insets-ui"},
+	{"compose-a11y-target", "Compose control violates 48dp touch target, icon semantics, or NavigationBar limits", []string{"Function"}, "whole",
+		"A Compose UI violates platform accessibility or navigation defaults: a clickable element is explicitly sized under 48dp without minimumInteractiveComponentSize()/sizeIn, a clickable Icon/Image omits a meaningful contentDescription, or a NavigationBar defines more than 5 destinations or duplicates icons across items.",
+		"Android Developers, Accessibility API defaults in Jetpack Compose: interactive elements require at least 48dp touch targets and meaningful contentDescription semantics https://developer.android.com/develop/ui/compose/accessibility/api-defaults"},
 }
 
 // ruleLevel: each rule's fixed severity. Jev's score only decides whether a finding is reported.
@@ -205,6 +226,13 @@ var ruleLevel = map[string]string{
 	"sql-duplicate-fact":            "warning",
 	"sql-unconstrained-polymorphic": "warning",
 	"sql-dangerous-cascade":         "error",
+	"ui-slop-chrome":                "warning",
+	"ui-slop-copy":                  "info",
+	"ui-dead-control":               "warning",
+	"ui-missing-states":             "warning",
+	"compose-hardcoded-color":       "warning",
+	"compose-layout-clipping":       "warning",
+	"compose-a11y-target":           "warning",
 }
 
 func init() {
