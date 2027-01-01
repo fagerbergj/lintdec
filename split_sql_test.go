@@ -61,3 +61,28 @@ func TestSplitSQLSkipsGeneratedFile(t *testing.T) {
 		t.Fatalf("expected nil for generated SQL file, got %+v", got)
 	}
 }
+
+func TestSplitSQLPostgresEscapeStringAndQuotedCase(t *testing.T) {
+	src := `CREATE TABLE "MyTable" (
+  id BIGINT PRIMARY KEY,
+  note TEXT NOT NULL DEFAULT E'a\';b',
+  user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE
+);
+
+ALTER TABLE mytable ADD CONSTRAINT c_lower CHECK (id > 0);
+ALTER TABLE "MyTable" ADD CONSTRAINT c_quoted CHECK (id > 0);
+`
+	units := splitFile("migrations/002_escape.sql", []byte(src))
+	if len(units) != 1 {
+		t.Fatalf("expected 1 SQLTable unit, got %d: %+v", len(units), units)
+	}
+	if !strings.Contains(units[0].Text, "ON DELETE CASCADE") {
+		t.Fatalf("Postgres escape string truncated CREATE TABLE: %s", units[0].Text)
+	}
+	if strings.Contains(units[0].Context, "c_lower") {
+		t.Fatalf("unquoted ALTER TABLE mytable must not attach to quoted \"MyTable\": %s", units[0].Context)
+	}
+	if !strings.Contains(units[0].Context, "c_quoted") {
+		t.Fatalf("quoted ALTER TABLE \"MyTable\" must attach to \"MyTable\": %s", units[0].Context)
+	}
+}

@@ -31,13 +31,13 @@ var (
 	sqlSelectRe        = regexp.MustCompile(`(?i)\bSELECT\b`)
 	sqlFromRe          = regexp.MustCompile(`(?i)\bFROM\b`)
 	sqlWriteRe         = regexp.MustCompile(`(?i)\b(?:INSERT\s+INTO|UPDATE\s+[A-Za-z0-9_."` + "`" + `]+\s+SET|DELETE\s+FROM)\b`)
-	dbTxRe             = regexp.MustCompile(`(?i)\b(?:\$?transaction|beginTx|beginTransaction|withTransaction|inTransaction|startTransaction)\s*\(`)
+	dbTxRe             = regexp.MustCompile(`(?i)\b(?:\$?transaction|begin(?:Tx)?|beginTransaction|withTransaction|inTransaction|startTransaction)\s*\(`)
 	txSideEffectRe     = regexp.MustCompile(`(?i)\b(?:fetch|axios|http\.(?:Post|Get|Do|Client)|got\.|ky\.|undici|sendMail|sendEmail|mailer|resend|sendgrid|postmark|ses\.|stripe\.|twilio|slack|webhook|publish|enqueue|openai|anthropic|llm|notify|emitEvent)\b`)
 	forEachAsyncRe     = regexp.MustCompile(`\.forEach\s*\(\s*async\b`)
 	dbOuterClientRe    = regexp.MustCompile(`\b(?:db|prisma|pool|conn|client|knex|em|manager|dataSource|pg)\s*\.`)
 	dbTxVarRe          = regexp.MustCompile(`\b(?:tx|trx|txn|txClient|txConn)\b`)
-	dbReadCallRe       = regexp.MustCompile(`(?i)\b(?:findUnique|findFirst|findOne|findById|findByPk|QueryRow(?:Context)?|selectFrom|getById)\s*\(`)
-	dbWriteCallRe      = regexp.MustCompile(`(?i)\.(?:update|updateMany|delete|deleteMany|save|exec|execContext|execute|insert|insertInto|updateTable|deleteFrom)\s*\(`)
+	dbReadCallRe       = regexp.MustCompile(`(?i)\b(?:find\w*|QueryRow(?:Context)?|selectFrom|getById)\s*\(`)
+	dbWriteCallRe      = regexp.MustCompile(`(?i)\.(?:update|updateMany|create|createMany|upsert|delete|deleteMany|save|exec|execContext|execute|insert|insertInto|updateTable|deleteFrom)\s*\(`)
 	condBranchRe       = regexp.MustCompile(`\bif\s*[\(\s]`)
 	sqlBoolColRe       = regexp.MustCompile(`(?i)\b(?:is|has|was)_[a-z0-9_]+\b|\bbool(?:ean)?\b`)
 	sqlTimeStatusColRe = regexp.MustCompile(`(?i)\b[a-z0-9_]+_at\b|\btimestamp(?:tz)?\b|\bdatetime\b|\bstatus\b`)
@@ -76,7 +76,7 @@ var ruleFilters = map[string]func(Unit) bool{
 	"tx-check-then-act":             func(u Unit) bool { return isTxCheckThenActCandidate(u.Text) },
 	"sql-duplicate-fact":            func(u Unit) bool { return isSQLDuplicateFactCandidate(u.Text) },
 	"sql-unconstrained-polymorphic": func(u Unit) bool { return isSQLPolymorphicCandidate(u.Text) },
-	"sql-dangerous-cascade":         func(u Unit) bool { return sqlCascadeRe.MatchString(u.Text) },
+	"sql-dangerous-cascade":         func(u Unit) bool { return sqlCascadeRe.MatchString(u.Text + "\n" + u.Context) },
 }
 
 func ruleEligible(r Rule, u Unit) bool {
@@ -163,13 +163,14 @@ func isTestFilePath(filePath string) bool {
 	if _, after, ok := strings.CutLast(p, "/"); ok {
 		base = after
 	}
+	dirPath := "/" + strings.TrimPrefix(p, "/")
 	return strings.HasSuffix(base, "_test.go") ||
 		strings.Contains(base, ".test.") ||
 		strings.Contains(base, ".spec.") ||
 		strings.HasPrefix(base, "test_") ||
-		strings.Contains(p, "/test/") ||
-		strings.Contains(p, "/tests/") ||
-		strings.Contains(p, "/__tests__/")
+		strings.Contains(dirPath, "/test/") ||
+		strings.Contains(dirPath, "/tests/") ||
+		strings.Contains(dirPath, "/__tests__/")
 }
 
 func isDBNPlusOneCandidate(text string) bool {

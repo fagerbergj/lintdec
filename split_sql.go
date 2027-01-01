@@ -14,8 +14,8 @@ type sqlStmt struct {
 
 var (
 	sqlCreateTableRe = regexp.MustCompile(`(?is)^CREATE\s+(?:(?:GLOBAL|LOCAL)\s+)?(?:TEMP(?:ORARY)?|UNLOGGED\s+)?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:(?:"[^"]+"|` + "`[^`]+`" + `|[A-Za-z_][A-Za-z0-9_$]*)\s*\.\s*)?("[^"]+"|` + "`[^`]+`" + `|[A-Za-z_][A-Za-z0-9_$]*)\s*\(`)
-	sqlAlterTableRe  = regexp.MustCompile(`(?is)^ALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?(?:(?:"[^"]+"|` + "`[^`]+`" + `|[A-Za-z_][A-Za-z0-9_$]*)\s*\.\s*)?("[^"]+"|` + "`[^`]+`" + `|[A-Za-z_][A-Za-z0-9_$]*)\b`)
-	sqlCreateIndexRe = regexp.MustCompile(`(?is)^CREATE\s+(?:UNIQUE\s+)?INDEX\s+(?:CONCURRENTLY\s+)?(?:IF\s+NOT\s+EXISTS\s+)?(?:(?:"[^"]+"|` + "`[^`]+`" + `|[A-Za-z_][A-Za-z0-9_$]*)\s+)?ON\s+(?:ONLY\s+)?(?:(?:"[^"]+"|` + "`[^`]+`" + `|[A-Za-z_][A-Za-z0-9_$]*)\s*\.\s*)?("[^"]+"|` + "`[^`]+`" + `|[A-Za-z_][A-Za-z0-9_$]*)\b`)
+	sqlAlterTableRe  = regexp.MustCompile(`(?is)^ALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?(?:(?:"[^"]+"|` + "`[^`]+`" + `|[A-Za-z_][A-Za-z0-9_$]*)\s*\.\s*)?("[^"]+"|` + "`[^`]+`" + `|[A-Za-z_][A-Za-z0-9_$]*)(?:\s|;|$)`)
+	sqlCreateIndexRe = regexp.MustCompile(`(?is)^CREATE\s+(?:UNIQUE\s+)?INDEX\s+(?:CONCURRENTLY\s+)?(?:IF\s+NOT\s+EXISTS\s+)?(?:(?:"[^"]+"|` + "`[^`]+`" + `|[A-Za-z_][A-Za-z0-9_$]*)\s+)?ON\s+(?:ONLY\s+)?(?:(?:"[^"]+"|` + "`[^`]+`" + `|[A-Za-z_][A-Za-z0-9_$]*)\s*\.\s*)?("[^"]+"|` + "`[^`]+`" + `|[A-Za-z_][A-Za-z0-9_$]*)(?:\s|\(|;|$)`)
 )
 
 func splitSQL(filePath string, src []byte) []Unit {
@@ -67,7 +67,10 @@ func sqlRelatedTable(stmt string) string {
 
 func normSQLIdent(raw string) string {
 	raw = strings.TrimSpace(raw)
-	if len(raw) >= 2 && ((raw[0] == '"' && raw[len(raw)-1] == '"') || (raw[0] == '`' && raw[len(raw)-1] == '`')) {
+	if len(raw) >= 2 && raw[0] == '"' && raw[len(raw)-1] == '"' {
+		return raw[1 : len(raw)-1]
+	}
+	if len(raw) >= 2 && raw[0] == '`' && raw[len(raw)-1] == '`' {
 		raw = raw[1 : len(raw)-1]
 	}
 	return strings.ToLower(raw)
@@ -85,16 +88,14 @@ func sqlTableContext(leading string, followups []string) string {
 }
 
 // splitSQLStatements splits a SQL file into semicolon-delimited top-level statements,
-// respecting quotes, Postgres dollar-quoted strings, and SQL comments.
+// respecting quotes, Postgres escape/dollar-quoted strings, and SQL comments.
 func splitSQLStatements(src []byte) []sqlStmt {
 	s := string(src)
 	var out []sqlStmt
 	stmtStart := 0
-	line := 1
 	for i := 0; i < len(s); {
-		if next, lines := skipSQLToken(s, i); next > i {
+		if next := skipSQLToken(s, i); next > i {
 			i = next
-			line += lines
 			continue
 		}
 		if s[i] == ';' {
@@ -102,9 +103,6 @@ func splitSQLStatements(src []byte) []sqlStmt {
 				out = append(out, st)
 			}
 			stmtStart = i + 1
-		}
-		if s[i] == '\n' {
-			line++
 		}
 		i++
 	}
@@ -116,34 +114,43 @@ func splitSQLStatements(src []byte) []sqlStmt {
 	return out
 }
 
-func skipSQLToken(s string, i int) (int, int) {
+func isSQLIdentByte(c byte) bool {
+	return c == '_' || c == '$' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+}
+
+func isPostgresEscapeQuote(s string, i int) bool {
 	ch := s[i]
-	if ch == '-' && i+1 < len(s) && s[i+1] == '-' {
+	return (ch == 'E' || ch == 'e') && i+1 < len(s) && s[i+1] == '\'' && (i == 0 || !isSQLIdentByte(s[i-1]))
+}
+
+func skipSQLToken(s string, i int) int {
+	ch := s[i]
+	switch {
+	case strings.HasPrefix(s[i:], "--"):
 		return skipLineComment(s, i)
-	}
-	if ch == '/' && i+1 < len(s) && s[i+1] == '*' {
+	case strings.HasPrefix(s[i:], "/*"):
 		return skipBlockComment(s, i)
-	}
-	if ch == '\'' || ch == '"' || ch == '`' {
-		return skipSQLQuote(s, i, ch)
-	}
-	if ch == '$' {
+	case isPostgresEscapeQuote(s, i):
+		return skipSQLQuote(s, i+1, '\'', true)
+	case ch == '\'' || ch == '"' || ch == '`':
+		return skipSQLQuote(s, i, ch, false)
+	case ch == '$':
 		if tag, ok := dollarTag(s[i:]); ok {
 			return skipDollarQuote(s, i, tag)
 		}
 	}
-	return i, 0
+	return i
 }
 
-func skipLineComment(s string, i int) (int, int) {
+func skipLineComment(s string, i int) int {
 	if nl := strings.IndexByte(s[i:], '\n'); nl >= 0 {
-		return i + nl + 1, 1
+		return i + nl + 1
 	}
-	return len(s), 0
+	return len(s)
 }
 
-func skipBlockComment(s string, i int) (int, int) {
-	depth, lines := 1, 0
+func skipBlockComment(s string, i int) int {
+	depth := 1
 	for j := i + 2; j < len(s); {
 		if s[j] == '/' && j+1 < len(s) && s[j+1] == '*' {
 			depth++
@@ -154,33 +161,30 @@ func skipBlockComment(s string, i int) (int, int) {
 			depth--
 			j += 2
 			if depth == 0 {
-				return j, lines
+				return j
 			}
 			continue
 		}
-		if s[j] == '\n' {
-			lines++
-		}
 		j++
 	}
-	return len(s), lines
+	return len(s)
 }
 
-func skipSQLQuote(s string, i int, quote byte) (int, int) {
-	lines := 0
+func skipSQLQuote(s string, i int, quote byte, backslashEsc bool) int {
 	for j := i + 1; j < len(s); j++ {
-		if s[j] == '\n' {
-			lines++
+		if backslashEsc && s[j] == '\\' && j+1 < len(s) {
+			j++
+			continue
 		}
 		if s[j] == quote {
 			if j+1 < len(s) && s[j+1] == quote {
 				j++
 				continue
 			}
-			return j + 1, lines
+			return j + 1
 		}
 	}
-	return len(s), lines
+	return len(s)
 }
 
 func isDollarTagChar(c byte, pos int) bool {
@@ -203,13 +207,12 @@ func dollarTag(s string) (string, bool) {
 	return "", false
 }
 
-func skipDollarQuote(s string, i int, tag string) (int, int) {
+func skipDollarQuote(s string, i int, tag string) int {
 	end := strings.Index(s[i+len(tag):], tag)
 	if end < 0 {
-		return len(s), strings.Count(s[i:], "\n")
+		return len(s)
 	}
-	to := i + len(tag) + end + len(tag)
-	return to, strings.Count(s[i:to], "\n")
+	return i + len(tag) + end + len(tag)
 }
 
 func lineAt(s string, pos int) int {
@@ -227,13 +230,13 @@ func buildSQLStmt(raw string, baseLine int) (sqlStmt, bool) {
 			continue
 		}
 		if raw[i] == '-' && i+1 < len(raw) && raw[i+1] == '-' {
-			next, _ := skipLineComment(raw, i)
+			next := skipLineComment(raw, i)
 			comments = append(comments, strings.TrimSpace(raw[i:next]))
 			i = next
 			continue
 		}
 		if raw[i] == '/' && i+1 < len(raw) && raw[i+1] == '*' {
-			next, _ := skipBlockComment(raw, i)
+			next := skipBlockComment(raw, i)
 			comments = append(comments, strings.TrimSpace(raw[i:next]))
 			i = next
 			continue

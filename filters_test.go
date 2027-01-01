@@ -118,19 +118,25 @@ func TestRuleEligibleDeterministicFilters(t *testing.T) {
 		{"db-n-plus-one", Unit{Kind: "Function", Text: "async function load(ids) { return Promise.all(ids.map(id => prisma.user.findUnique({ where: { id } }))); }"}, true},
 		{"db-n-plus-one", Unit{Kind: "Function", File: "store/users.go", Text: "func load(db *sql.DB, ids []int) { for _, id := range ids { db.QueryRow(\"SELECT name FROM users WHERE id=$1\", id) } }"}, true},
 		{"db-n-plus-one", Unit{Kind: "Function", File: "store/users_test.go", Text: "func seed(db *sql.DB, ids []int) { for _, id := range ids { db.Exec(\"INSERT INTO users VALUES ($1)\", id) } }"}, false},
+		{"db-n-plus-one", Unit{Kind: "Function", File: "tests/seed.ts", Text: "async function seed(ids) { for (const id of ids) { await prisma.user.create({ data: { id } }); } }"}, false},
+		{"db-n-plus-one", Unit{Kind: "Function", File: "__tests__/seed.ts", Text: "async function seed(ids) { for (const id of ids) { await prisma.user.create({ data: { id } }); } }"}, false},
 		{"db-n-plus-one", Unit{Kind: "Function", Text: "function doubleAll(xs) { return xs.map(x => x * 2); }"}, false},
 		{"db-n-plus-one", Unit{Kind: "Function", Text: "async function getOne(id) { return prisma.user.findUnique({ where: { id } }); }"}, false},
 
 		{"tx-side-effect", Unit{Kind: "Function", Text: "await db.transaction(async (tx) => { await tx.insert(orders); await stripe.charges.create({}); });"}, true},
+		{"tx-side-effect", Unit{Kind: "Function", Text: "tx, _ := db.Begin(ctx); tx.Exec(\"UPDATE a SET x=1\"); http.Post(url, \"application/json\", nil); tx.Commit()"}, true},
 		{"tx-side-effect", Unit{Kind: "Function", Text: "await db.transaction(async (tx) => { await tx.insert(orders); await tx.insert(outbox); });"}, false},
 		{"tx-side-effect", Unit{Kind: "Function", Text: "async function notify(u) { await fetch('https://hooks.example.com'); }"}, false},
 
 		{"tx-outer-handle", Unit{Kind: "Function", Text: "await prisma.$transaction(async (tx) => { await prisma.order.update({}); await tx.item.create({}); });"}, true},
+		{"tx-outer-handle", Unit{Kind: "Function", Text: "tx, _ := db.Begin(); tx.Exec(\"UPDATE a SET x=1\"); db.Exec(\"INSERT INTO b VALUES (1)\"); tx.Commit()"}, true},
 		{"tx-outer-handle", Unit{Kind: "Function", Text: "await db.transaction(async (tx) => { items.forEach(async (it) => { await tx.insert(it); }); });"}, true},
 		{"tx-outer-handle", Unit{Kind: "Function", Text: "async function save(a) { return prisma.order.update({ where: { id: a } }); }"}, false},
 
 		{"tx-check-then-act", Unit{Kind: "Function", Text: "const row = await db.queryRow('SELECT used_at FROM tokens WHERE id=$1', id); if (!row.used_at) { await db.exec('UPDATE tokens SET used_at=NOW() WHERE id=$1', id); }"}, true},
 		{"tx-check-then-act", Unit{Kind: "Function", Text: "const u = await prisma.user.findUnique({ where: { id } }); if (u && u.balance >= amt) { await prisma.user.update({ where: { id }, data: { balance: u.balance - amt } }); }"}, true},
+		{"tx-check-then-act", Unit{Kind: "Function", Text: "const u = await prisma.user.findUnique({ where: { email } }); if (!u) { await prisma.user.create({ data: { email } }); }"}, true},
+		{"tx-check-then-act", Unit{Kind: "Function", Text: "const rows = await prisma.seat.findMany({ where: { eventId } }); if (rows.length < cap) { await prisma.seat.upsert({ where: { id }, create: {}, update: {} }); }"}, true},
 		{"tx-check-then-act", Unit{Kind: "Function", Text: "const u = await prisma.user.findUnique({ where: { id } }); if (!u) return null; return u.name;"}, false},
 
 		{"sql-duplicate-fact", Unit{Kind: "SQLTable", Text: "CREATE TABLE order_items (unit_price_cents BIGINT, quantity INT, total_cents BIGINT);"}, true},
@@ -142,6 +148,7 @@ func TestRuleEligibleDeterministicFilters(t *testing.T) {
 		{"sql-unconstrained-polymorphic", Unit{Kind: "SQLTable", Text: "CREATE TABLE order_items (id BIGINT PRIMARY KEY, order_id BIGINT NOT NULL REFERENCES orders(id), product_id BIGINT NOT NULL REFERENCES products(id));"}, false},
 
 		{"sql-dangerous-cascade", Unit{Kind: "SQLTable", Text: "CREATE TABLE invoices (id BIGINT PRIMARY KEY, user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE);"}, true},
+		{"sql-dangerous-cascade", Unit{Kind: "SQLTable", Text: "CREATE TABLE invoices (id BIGINT PRIMARY KEY, user_id BIGINT NOT NULL);", Context: "RELATED STATEMENTS IN THIS FILE:\nALTER TABLE invoices ADD CONSTRAINT fk_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE;"}, true},
 		{"sql-dangerous-cascade", Unit{Kind: "SQLTable", Text: "CREATE TABLE invoices (id BIGINT PRIMARY KEY, user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE RESTRICT);"}, false},
 	}
 	for _, c := range cases {
