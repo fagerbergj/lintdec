@@ -160,8 +160,8 @@ func hasSQLWrite(text string) bool {
 func isTestFilePath(filePath string) bool {
 	p := strings.ToLower(strings.ReplaceAll(filePath, "\\", "/"))
 	base := p
-	if i := strings.LastIndexByte(p, '/'); i >= 0 {
-		base = p[i+1:]
+	if _, after, ok := strings.CutLast(p, "/"); ok {
+		base = after
 	}
 	return strings.HasSuffix(base, "_test.go") ||
 		strings.Contains(base, ".test.") ||

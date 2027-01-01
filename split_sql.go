@@ -183,6 +183,10 @@ func skipSQLQuote(s string, i int, quote byte) (int, int) {
 	return len(s), lines
 }
 
+func isDollarTagChar(c byte, pos int) bool {
+	return c == '_' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (pos > 1 && c >= '0' && c <= '9')
+}
+
 func dollarTag(s string) (string, bool) {
 	if len(s) < 2 || s[0] != '$' {
 		return "", false
@@ -192,7 +196,7 @@ func dollarTag(s string) (string, bool) {
 		if c == '$' {
 			return s[:i+1], true
 		}
-		if !(c == '_' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (i > 1 && c >= '0' && c <= '9')) {
+		if !isDollarTagChar(c, i) {
 			return "", false
 		}
 	}
