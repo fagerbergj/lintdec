@@ -1,0 +1,3 @@
+# testdata/evals holds intentional planted-defect fixtures for blind lab regression runs.
+exclude:
+  - testdata/evals/**

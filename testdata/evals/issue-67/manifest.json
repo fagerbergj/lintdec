@@ -1,0 +1,46 @@
+{
+  "comment-contradicts-code": {
+    "loud": [
+      {"file": "comments.go", "line": 16},
+      {"file": "comments.ts", "line": 31},
+      {"file": "runner.sh", "line": 4}
+    ],
+    "quiet": [
+      {"file": "comments.go", "line": 8},
+      {"file": "comments.ts", "line": 3},
+      {"file": "comments.ts", "line": 15},
+      {"file": "comments.ts", "line": 23}
+    ]
+  },
+  "iface-leaky": {
+    "loud": [
+      {"file": "contracts.ts", "line": 5},
+      {"file": "contracts.ts", "line": 14}
+    ],
+    "quiet": [
+      {"file": "contracts.ts", "line": 20},
+      {"file": "contracts.ts", "line": 33},
+      {"file": "contracts.ts", "line": 39}
+    ]
+  },
+  "unbounded-retry": {
+    "loud": [
+      {"file": "fetching.tsx", "line": 3}
+    ],
+    "quiet": [
+      {"file": "fetching.tsx", "line": 14},
+      {"file": "fetching.tsx", "line": 28},
+      {"file": "fetching.tsx", "line": 56}
+    ]
+  },
+  "tautology-test": {
+    "loud": [
+      {"file": "cache.test.ts", "line": 16},
+      {"file": "cache.test.ts", "line": 22}
+    ],
+    "quiet": [
+      {"file": "cache.test.ts", "line": 5},
+      {"file": "cache.test.ts", "line": 12}
+    ]
+  }
+}
