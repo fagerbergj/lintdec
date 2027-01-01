@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -762,4 +763,188 @@ func TestDoctorDogfoodFixes(t *testing.T) {
 	if status, err := validateGolangciConfig(goRepo, ".golangci.yml", []byte("version: \"2\"\n")); err != nil || status != "golangci-lint ok" {
 		t.Fatalf("expected mismatch fallback to succeed, got status=%q err=%v", status, err)
 	}
+}
+
+func TestDoctorKotlinAndAndroid(t *testing.T) {
+	t.Run("pure kotlin missing linter and CI", func(t *testing.T) {
+		dir := t.TempDir()
+		writeTestFiles(t, dir, map[string]string{
+			"build.gradle.kts": "plugins { kotlin(\"jvm\") version \"2.0.0\" }\n",
+			"src/main/kotlin/App.kt": "fun main() = println(\"hi\")\n",
+		})
+		rep, err := runDoctorAudit(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Contains(rep.Stacks, "kotlin") {
+			t.Fatalf("expected kotlin stack, got %v", rep.Stacks)
+		}
+		ids := findingIDs(rep)
+		if !ids["kotlin-missing-linter"] {
+			t.Fatalf("expected kotlin-missing-linter, got %+v", rep.Findings)
+		}
+		if !ids["ci-missing-workflow"] {
+			t.Fatalf("expected ci-missing-workflow, got %+v", rep.Findings)
+		}
+	})
+
+	t.Run("healthy android kotlin with detekt and suppressions", func(t *testing.T) {
+		dir := t.TempDir()
+		writeTestFiles(t, dir, map[string]string{
+			"build.gradle.kts":     "plugins { alias(libs.plugins.android.application) apply false }\n",
+			"app/build.gradle.kts": "plugins { alias(libs.plugins.android.application); alias(libs.plugins.kotlin.android) }\nandroid {\n  lint {\n    abortOnError = true\n  }\n}\n",
+			"detekt.yml":           "build:\n  maxIssues: 0\npotential-bugs:\n  active: true\n  UnsafeCallOnNullableType:\n    active: false\n",
+			"app/src/main/java/Main.kt": "@file:Suppress(\"DEPRECATION\")\nclass Main {\n  @SuppressLint(\"SetTextI18n\")\n  fun run() {\n    //noinspection UnusedVariable\n    val x = 1\n  }\n}\n",
+			".github/workflows/ci.yml": "on: [pull_request]\njobs:\n  check:\n    runs-on: ubuntu-latest\n    steps:\n      - run: ./gradlew lintDebug detekt\n",
+		})
+		rep, err := runDoctorAudit(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Contains(rep.Stacks, "kotlin") {
+			t.Fatalf("expected kotlin stack, got %v", rep.Stacks)
+		}
+		if rep.Suppressions["kotlin"] != 3 {
+			t.Fatalf("expected 3 kotlin suppressions, got %d", rep.Suppressions["kotlin"])
+		}
+		if len(rep.Findings) != 0 {
+			t.Fatalf("expected 0 findings for healthy android kotlin repo, got %+v", rep.Findings)
+		}
+	})
+
+	t.Run("android kotlin with android lint but no detekt", func(t *testing.T) {
+		dir := t.TempDir()
+		writeTestFiles(t, dir, map[string]string{
+			"build.gradle.kts":         "plugins { alias(libs.plugins.android.application) apply false }\n",
+			"app/build.gradle.kts":     "plugins { alias(libs.plugins.android.application); alias(libs.plugins.kotlin.android) }\nandroid {\n  lint {\n    abortOnError = true\n  }\n}\n",
+			"app/src/main/java/App.kt": "class App\n",
+			".github/workflows/ci.yml": "on: [pull_request]\njobs:\n  check:\n    steps:\n      - run: ./gradlew lintDebug\n",
+		})
+		rep, err := runDoctorAudit(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids := findingIDs(rep)
+		if !ids["kotlin-missing-detekt"] {
+			t.Fatalf("expected kotlin-missing-detekt warning, got %+v", rep.Findings)
+		}
+		if ids["ci-linter-not-wired"] {
+			t.Fatalf("did not expect ci-linter-not-wired when gradlew lintDebug is present: %+v", rep.Findings)
+		}
+	})
+
+	t.Run("android lint abortOnError false and weakened detekt", func(t *testing.T) {
+		dir := t.TempDir()
+		writeTestFiles(t, dir, map[string]string{
+			"app/build.gradle.kts": "android {\n  lint {\n    abortOnError = false\n  }\n}\n",
+			"detekt.yml":           "potential-bugs:\n  active: false\n",
+			"app/src/Main.kt":      "class Main\n",
+			".github/workflows/ci.yml": "on: [pull_request]\njobs:\n  check:\n    steps:\n      - run: ./gradlew lintDebug || true\n",
+		})
+		rep, err := runDoctorAudit(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids := findingIDs(rep)
+		for _, want := range []string{"android-lint-abort-off", "kotlin-detekt-weakened", "ci-linter-neutered"} {
+			if !ids[want] {
+				t.Fatalf("expected %s, got %+v", want, rep.Findings)
+			}
+		}
+	})
+
+	t.Run("commented abortOnError false does not fire", func(t *testing.T) {
+		dir := t.TempDir()
+		writeTestFiles(t, dir, map[string]string{
+			"app/build.gradle.kts": "android {\n  lint {\n    // abortOnError = false\n    abortOnError = true\n  }\n}\n",
+			"detekt.yml":           "potential-bugs:\n  active: true\n",
+			"app/src/Main.kt":      "class Main\n",
+			".github/workflows/ci.yml": "on: [pull_request]\njobs:\n  check:\n    steps:\n      - run: ./gradlew lintDebug detekt\n",
+		})
+		rep, err := runDoctorAudit(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if findingIDs(rep)["android-lint-abort-off"] {
+			t.Fatalf("commented abortOnError = false must not fire: %+v", rep.Findings)
+		}
+	})
+
+	t.Run("pure java gradle repo is not detected as kotlin", func(t *testing.T) {
+		dir := t.TempDir()
+		writeTestFiles(t, dir, map[string]string{
+			"build.gradle.kts":     "plugins { java }\n",
+			"settings.gradle.kts":  "rootProject.name = \"demo\"\n",
+			"src/main/java/A.java": "class A {}\n",
+		})
+		rep, err := runDoctorAudit(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if slices.Contains(rep.Stacks, "kotlin") {
+			t.Fatalf("pure Java Gradle repo must not trigger kotlin stack: %v", rep.Stacks)
+		}
+	})
+
+	t.Run("small android repo with manifest and lint.xml only", func(t *testing.T) {
+		dir := t.TempDir()
+		writeTestFiles(t, dir, map[string]string{
+			"app/src/main/AndroidManifest.xml": "<manifest/>\n",
+			"app/lint.xml":                     "<lint/>\n",
+			"app/src/main/java/App.kt":         "class App\n",
+		})
+		rep, err := runDoctorAudit(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Contains(rep.Stacks, "kotlin") {
+			t.Fatalf("expected kotlin stack for AndroidManifest+lint.xml+kt, got %v", rep.Stacks)
+		}
+		if !findingIDs(rep)["kotlin-missing-detekt"] {
+			t.Fatalf("expected kotlin-missing-detekt, got %+v", rep.Findings)
+		}
+	})
+
+	t.Run("detekt active false after autoCorrect or sub-rule and Kotlin DSL setters", func(t *testing.T) {
+		if detektConfigWeakened("potential-bugs:\n  autoCorrect: true\n  active: false\n") == "" {
+			t.Fatal("expected active: false after autoCorrect: true to fire")
+		}
+		if detektConfigWeakened("potential-bugs:\n  UnsafeCast:\n    active: false\n  active: false\n") == "" {
+			t.Fatal("expected set-level active: false after sub-rule to fire")
+		}
+		if detektConfigWeakened("potential-bugs:\n  UnsafeCast:\n    active: false\n") != "" {
+			t.Fatal("sub-rule active: false alone must not fire")
+		}
+		dir := t.TempDir()
+		writeTestFiles(t, dir, map[string]string{
+			"app/build.gradle.kts": "plugins { alias(libs.plugins.kotlin.android) }\nandroid { lint { abortOnError.set(false) } }\ndetekt { ignoreFailures.set(true) }\n",
+			"app/src/Main.kt":      "class Main\n",
+			".github/workflows/ci.yml": "on: [pull_request]\njobs:\n  check:\n    steps:\n      - run: ./gradlew lintDebug detekt\n",
+		})
+		rep, err := runDoctorAudit(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids := findingIDs(rep)
+		if !ids["android-lint-abort-off"] || !ids["kotlin-detekt-weakened"] {
+			t.Fatalf("expected abortOnError.set(false) and ignoreFailures.set(true) findings, got %+v", rep.Findings)
+		}
+	})
+
+	t.Run("doctor --fix allows detekt.yml and lint.xml but refuses build.gradle.kts", func(t *testing.T) {
+		if !isDoctorWritablePath("detekt.yml") || !isDoctorWritablePath("app/lint.xml") {
+			t.Fatal("expected detekt.yml and lint.xml to be writable by doctor --fix")
+		}
+		for _, blocked := range []string{"build.gradle", "build.gradle.kts", "app/build.gradle.kts", "settings.gradle.kts"} {
+			if isDoctorWritablePath(blocked) {
+				t.Fatalf("expected shared Gradle manifest %q to be refused", blocked)
+			}
+		}
+		if _, err := defaultValidateDoctorContent(t.TempDir(), "lint.xml", []byte("<lint><issue id=\"Foo\"/></lint>")); err != nil {
+			t.Fatalf("valid lint.xml should pass validation, got %v", err)
+		}
+		if _, err := defaultValidateDoctorContent(t.TempDir(), "lint.xml", []byte("<lint><broken>")); err == nil {
+			t.Fatal("malformed lint.xml should fail validation")
+		}
+	})
 }

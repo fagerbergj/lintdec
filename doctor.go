@@ -49,27 +49,38 @@ type doctorOpts struct {
 }
 
 type repoInventory struct {
-	root         string
-	hasTS        bool
-	tsManifest   bool
-	goManifest   bool
-	pyManifest   bool
-	tsCount      int
-	goCount      int
-	pyCount      int
-	shellCount   int
-	configs      map[string][]string
-	manifests    map[string]bool
-	srcDirs      map[string]bool
-	workflows    []string
-	suppressions map[string]int
+	root           string
+	hasTS          bool
+	hasAndroid     bool
+	tsManifest     bool
+	goManifest     bool
+	pyManifest     bool
+	kotlinManifest bool
+	tsCount        int
+	goCount        int
+	pyCount        int
+	shellCount     int
+	kotlinCount    int
+	configs        map[string][]string
+	manifests      map[string]bool
+	srcDirs        map[string]bool
+	workflows      []string
+	suppressions   map[string]int
 }
 
 var (
 	doctorSuppTSRe   = regexp.MustCompile(`(?i)(?:eslint-disable|@ts-ignore|@ts-expect-error|@ts-nocheck|oxlint-disable|biome-ignore)`)
 	doctorSuppGoRe   = regexp.MustCompile(`//\s*nolint\b`)
-	doctorSuppPyRe   = regexp.MustCompile(`(?i)#\s*(?:noqa|ruff:\s*noqa|type:\s*ignore|pyright:\s*ignore|pylint:\s*disable)\b`)
-	doctorSuppShRe   = regexp.MustCompile(`(?i)#\s*shellcheck\s+disable=`)
+	doctorSuppPyRe     = regexp.MustCompile(`(?i)#\s*(?:noqa|ruff:\s*noqa|type:\s*ignore|pyright:\s*ignore|pylint:\s*disable)\b`)
+	doctorSuppShRe     = regexp.MustCompile(`(?i)#\s*shellcheck\s+disable=`)
+	doctorSuppKotlinRe = regexp.MustCompile(`(?i)(?:@(?:file:)?Suppress(?:Lint)?\s*\(|(?://|/\*)\s*noinspection\b)`)
+	kotlinGradlePluginRe = regexp.MustCompile(`(?i)(?:kotlin\s*\(\s*["']|org\.jetbrains\.kotlin|libs\.plugins\.kotlin|kotlin[-.]android|kotlin[-.]jvm|kotlin[-.]multiplatform)`)
+	androidGradleRe      = regexp.MustCompile(`(?im)(?:com\.android\.(?:application|library)|libs\.plugins\.android\.|^\s*android\s*\{)`)
+	kotlinGradleLinterRe = regexp.MustCompile(`(?im)(?:io\.gitlab\.arturbosch\.detekt|dev\.detekt|org\.jlleitschuh\.gradle\.ktlint|com\.diffplug\.spotless|libs\.plugins\.[a-z0-9_.]*(?:detekt|ktlint|spotless)|^\s*(?:detekt|ktlint|spotless)\s*\{)`)
+	androidAbortOffRe    = regexp.MustCompile(`(?i)\babortOnError(?:\s*\.\s*set\s*\(\s*false\s*\)|\s*(?:=|\s)\s*false\b)`)
+	kotlinIgnoreFailRe   = regexp.MustCompile(`(?i)\bignoreFailures(?:\s*\.\s*set\s*\(\s*true\s*\)|\s*(?:=|\s)\s*true\b)`)
+	detektMaxIssuesOffRe = regexp.MustCompile(`(?i)\bmaxIssues\s*:\s*-1\b`)
+	detektCoreSets       = map[string]bool{"potential-bugs": true, "exceptions": true, "coroutines": true}
 	tsStrictTrueRe   = regexp.MustCompile(`"strict"\s*:\s*true\b`)
 	tsUnusedOffRe    = regexp.MustCompile(`reportUnusedDisableDirectives\s*[:=]\s*(?:['"]off['"]|false)`)
 	tsRuleAssignRe   = regexp.MustCompile(`(?m)(?:^|[\s,{])['"]?((?:@typescript-eslint/|typescript/)?(?:no-floating-promises|no-misused-promises|no-explicit-any|no-unused-vars|no-empty))['"]?\s*:\s*(?:['"](off|warn|error)['"]|([012])\b|\[\s*['"](off|warn|error)['"])`)
@@ -84,13 +95,14 @@ var (
 	pyRuffIgnoreRe   = regexp.MustCompile(`(?m)^\s*(?:extend-)?ignore\s*=\s*\[([^\]]*)\]`)
 	pyRuffWeakIgnRe  = regexp.MustCompile(`(?i)['"](?:F841|F401|E722|B\d*|S\d*|ASYNC\d*)['"]`)
 	pyTypeWeakRe     = regexp.MustCompile(`(?i)(?:typeCheckingMode\s*=\s*['"](?:off|basic)['"]|ignore_errors\s*=\s*true|strict\s*=\s*false)`)
-	ciNeuteredStepRe = regexp.MustCompile(`(?i)(?:eslint|oxlint|biome|golangci-lint|ruff|mypy|pyright|shellcheck|npm\s+run\s+lint|pnpm\s+(?:run\s+)?lint|yarn\s+lint)[^\n]*(?:\|\|\s*true|\|\|\s*exit\s+0|--max-warnings\s+[1-9])`)
+	ciNeuteredStepRe = regexp.MustCompile(`(?i)(?:eslint|oxlint|biome|golangci-lint|ruff|mypy|pyright|shellcheck|detekt|ktlint|spotlesscheck|gradlew[^\n]*\b(?:lint[a-z0-9]*|detekt[a-z0-9]*|ktlint[a-z0-9]*|spotlesscheck)|npm\s+run\s+lint|pnpm\s+(?:run\s+)?lint|yarn\s+lint)[^\n]*(?:\|\|\s*true|\|\|\s*exit\s+0|--max-warnings\s+[1-9])`)
 	ciContinueErrRe  = regexp.MustCompile(`(?m)continue-on-error\s*:\s*true`)
 	ciLinterCmdRe    = map[string]*regexp.Regexp{
 		"ts":     regexp.MustCompile(`(?i)\b(?:eslint|oxlint|biome|tsc\b|sloplint|npm\s+run\s+(?:lint|typecheck|check)|pnpm\s+(?:run\s+)?(?:lint|typecheck|check)|yarn\s+(?:lint|typecheck|check)|bun\s+run\s+(?:lint|typecheck|check))\b`),
 		"go":     regexp.MustCompile(`(?i)\b(?:golangci-lint|go\s+vet)\b`),
 		"python": regexp.MustCompile(`(?i)\b(?:ruff|mypy|pyright|flake8|pylint|scripts/check|scripts/lint)\b`),
 		"shell":  regexp.MustCompile(`(?i)\bshellcheck\b`),
+		"kotlin": regexp.MustCompile(`(?i)\b(?:detekt|ktlint|spotlesscheck|gradlew[^\n]*\b(?:lint[a-z0-9]*|detekt[a-z0-9]*|ktlint[a-z0-9]*|spotlesscheck|check))\b`),
 	}
 )
 
@@ -243,10 +255,21 @@ func runDoctorAuditWithExclude(root string, excludes []string) (DoctorReport, er
 		rep.Stacks = append(rep.Stacks, "shell")
 		rep.Findings = append(rep.Findings, auditShell(inv)...)
 	}
+	if hasKotlinStack(inv) {
+		rep.Stacks = append(rep.Stacks, "kotlin")
+		rep.Findings = append(rep.Findings, auditKotlin(inv)...)
+	}
 	if len(rep.Stacks) > 0 {
 		rep.Findings = append(rep.Findings, auditCI(inv, rep.Stacks)...)
 	}
 	return rep, nil
+}
+
+func hasKotlinStack(inv repoInventory) bool {
+	if inv.kotlinCount >= 3 || len(inv.configs["kotlin_lint"]) > 0 {
+		return true
+	}
+	return inv.kotlinCount > 0 && (inv.kotlinManifest || inv.hasAndroid || len(inv.configs["android_lint"]) > 0)
 }
 
 func scanDoctorRepo(root string, excludes []string) (repoInventory, error) {
@@ -281,6 +304,8 @@ func configStack(key string) string {
 		return "go"
 	case "python_lint", "python_type", "pyproject":
 		return "python"
+	case "kotlin_lint", "android_lint", "gradle":
+		return "kotlin"
 	default:
 		return key
 	}
@@ -322,6 +347,8 @@ func activateSurvivingStacks(inv *repoInventory) {
 			inv.goManifest = true
 		} else if strings.HasPrefix(key, "python:") {
 			inv.pyManifest = true
+		} else if strings.HasPrefix(key, "kotlin:") {
+			inv.kotlinManifest = true
 		}
 	}
 }
@@ -370,7 +397,7 @@ func classifyDoctorFile(inv *repoInventory, abs, rel string) {
 		inv.workflows = append(inv.workflows, rel)
 		return
 	}
-	recordDoctorConfig(inv, base, rel)
+	recordDoctorConfig(inv, base, abs, rel)
 	ext := extOf(rel)
 	dir := path.Dir(rel)
 	switch ext {
@@ -391,6 +418,10 @@ func classifyDoctorFile(inv *repoInventory, abs, rel string) {
 		inv.pyCount++
 		markSourceAncestors(inv.srcDirs, "python", dir)
 		countFileSuppressions(inv, "python", abs, doctorSuppPyRe)
+	case ".kt":
+		inv.kotlinCount++
+		markSourceAncestors(inv.srcDirs, "kotlin", dir)
+		countFileSuppressions(inv, "kotlin", abs, doctorSuppKotlinRe)
 	case ".sh":
 		inv.shellCount++
 		countFileSuppressions(inv, "shell", abs, doctorSuppShRe)
@@ -422,6 +453,14 @@ func isPythonTypeConfig(base string) bool {
 	return base == "mypy.ini" || base == ".mypy.ini" || base == "pyrightconfig.json"
 }
 
+func isKotlinLinterConfig(base string) bool {
+	return base == "detekt.yml" || base == "detekt.yaml" || base == "detekt-config.yml" || base == "detekt-config.yaml"
+}
+
+func isGradleBuildFile(base string) bool {
+	return base == "build.gradle" || base == "build.gradle.kts"
+}
+
 func recordManifest(inv *repoInventory, stack, rel string) {
 	inv.manifests[stack+":"+path.Dir(rel)] = true
 	if isExampleOrFixturePath(rel) {
@@ -434,10 +473,15 @@ func recordManifest(inv *repoInventory, stack, rel string) {
 		inv.goManifest = true
 	case "python":
 		inv.pyManifest = true
+	case "kotlin":
+		inv.kotlinManifest = true
 	}
 }
 
-func recordDoctorConfig(inv *repoInventory, base, rel string) {
+func recordDoctorConfig(inv *repoInventory, base, abs, rel string) {
+	if recordKotlinDoctorConfig(inv, base, abs, rel) {
+		return
+	}
 	switch {
 	case base == "package.json":
 		recordManifest(inv, "ts", rel)
@@ -461,6 +505,33 @@ func recordDoctorConfig(inv *repoInventory, base, rel string) {
 	case base == ".shellcheckrc":
 		inv.configs["shell"] = append(inv.configs["shell"], rel)
 	}
+}
+
+func recordKotlinDoctorConfig(inv *repoInventory, base, abs, rel string) bool {
+	switch {
+	case isKotlinLinterConfig(base):
+		inv.configs["kotlin_lint"] = append(inv.configs["kotlin_lint"], rel)
+	case base == "lint.xml":
+		inv.configs["android_lint"] = append(inv.configs["android_lint"], rel)
+	case base == "androidmanifest.xml":
+		if !isExampleOrFixturePath(rel) {
+			inv.hasAndroid = true
+		}
+	case isGradleBuildFile(base):
+		inv.configs["gradle"] = append(inv.configs["gradle"], rel)
+		if b, ok := readSmallFile(abs); ok {
+			cleaned := stripJSONComments(b)
+			if kotlinGradlePluginRe.Match(cleaned) {
+				recordManifest(inv, "kotlin", rel)
+			}
+			if !isExampleOrFixturePath(rel) && androidGradleRe.Match(cleaned) {
+				inv.hasAndroid = true
+			}
+		}
+	default:
+		return false
+	}
+	return true
 }
 
 func readSmallFile(abs string) ([]byte, bool) {
@@ -825,6 +896,108 @@ func auditShell(inv repoInventory) []DoctorFinding {
 	}}
 }
 
+func auditKotlin(inv repoInventory) []DoctorFinding {
+	var out []DoctorFinding
+	hasGradleLinter, abortOffFile, ignoreFailFile := inspectGradleFiles(inv)
+	hasKotlinLinter := len(inv.configs["kotlin_lint"]) > 0 || hasGradleLinter
+	if !hasKotlinLinter {
+		if inv.hasAndroid {
+			out = append(out, DoctorFinding{
+				Stack: "kotlin", ID: "kotlin-missing-detekt", Severity: "warning",
+				Message: "Android Kotlin project has no Detekt/Ktlint static analyzer configured (only Android Lint)",
+				FixHint: "add detekt.yml and wire the io.gitlab.arturbosch.detekt Gradle plugin for Kotlin static analysis",
+			})
+		} else {
+			out = append(out, DoctorFinding{
+				Stack: "kotlin", ID: "kotlin-missing-linter", Severity: "error",
+				Message: "no Kotlin linter config found (detekt.yml or detekt/ktlint plugin in Gradle)",
+				FixHint: "add detekt.yml and wire the detekt Gradle plugin (or ktlint/spotless)",
+			})
+		}
+	}
+	if abortOffFile != "" {
+		out = append(out, DoctorFinding{
+			Stack: "kotlin", ID: "android-lint-abort-off", Severity: "error", File: abortOffFile,
+			Message: "Android Lint has abortOnError = false, silently ignoring lint errors",
+			FixHint: "set abortOnError = true in android { lint { ... } } (use a lint baseline file for legacy debt)",
+		})
+	}
+	if ignoreFailFile != "" {
+		out = append(out, DoctorFinding{
+			Stack: "kotlin", ID: "kotlin-detekt-weakened", Severity: "warning", File: ignoreFailFile,
+			Message: "Gradle detekt/ktlint config sets ignoreFailures = true",
+			FixHint: "set ignoreFailures = false and use a baseline file for legacy debt",
+		})
+	}
+	for _, rel := range inv.configs["kotlin_lint"] {
+		if src, ok := readSmallFile(filepath.Join(inv.root, filepath.FromSlash(rel))); ok {
+			if reason := detektConfigWeakened(string(src)); reason != "" {
+				out = append(out, DoctorFinding{
+					Stack: "kotlin", ID: "kotlin-detekt-weakened", Severity: "warning", File: rel,
+					Message: fmt.Sprintf("Detekt config weakened (%s)", reason),
+					FixHint: "keep core Detekt rule sets active and maxIssues >= 0 (use detekt-baseline.xml for legacy debt)",
+				})
+			}
+		}
+	}
+	return out
+}
+
+func inspectGradleFiles(inv repoInventory) (hasLinter bool, abortOffFile, ignoreFailFile string) {
+	for _, rel := range inv.configs["gradle"] {
+		b, ok := readSmallFile(filepath.Join(inv.root, filepath.FromSlash(rel)))
+		if !ok {
+			continue
+		}
+		cleaned := string(stripJSONComments(b))
+		fileHasLinter := kotlinGradleLinterRe.MatchString(cleaned)
+		if fileHasLinter {
+			hasLinter = true
+		}
+		if abortOffFile == "" && androidAbortOffRe.MatchString(cleaned) {
+			abortOffFile = rel
+		}
+		if ignoreFailFile == "" && fileHasLinter && kotlinIgnoreFailRe.MatchString(cleaned) {
+			ignoreFailFile = rel
+		}
+	}
+	return hasLinter, abortOffFile, ignoreFailFile
+}
+
+// detektConfigWeakened flags maxIssues: -1 or top-level core rule sets explicitly set to active: false.
+func detektConfigWeakened(text string) string {
+	cleaned := stripHashComments(text)
+	if detektMaxIssuesOffRe.MatchString(cleaned) {
+		return "maxIssues: -1 disables issue failure threshold"
+	}
+	curSet, childIndent := "", -1
+	for line := range strings.SplitSeq(cleaned, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" {
+			continue
+		}
+		indent := len(line) - len(strings.TrimLeft(line, " \t"))
+		if indent == 0 && strings.HasSuffix(trimmed, ":") {
+			name := strings.TrimSuffix(trimmed, ":")
+			if detektCoreSets[name] {
+				curSet, childIndent = name, -1
+			} else {
+				curSet, childIndent = "", -1
+			}
+			continue
+		}
+		if curSet != "" && indent > 0 {
+			if childIndent < 0 {
+				childIndent = indent
+			}
+			if indent == childIndent && strings.HasPrefix(trimmed, "active:") && strings.TrimSpace(strings.TrimPrefix(trimmed, "active:")) == "false" {
+				return fmt.Sprintf("core rule set %q disabled", curSet)
+			}
+		}
+	}
+	return ""
+}
+
 func auditCI(inv repoInventory, stacks []string) []DoctorFinding {
 	if len(inv.workflows) == 0 {
 		return []DoctorFinding{{
@@ -1049,13 +1222,13 @@ func writeDoctorReport(w io.Writer, rep DoctorReport, format string) {
 		return
 	}
 	if len(rep.Stacks) == 0 {
-		fmt.Fprintln(w, "lintdec doctor: no supported stacks detected (TS/JS, Go, Python, Shell)")
+		fmt.Fprintln(w, "lintdec doctor: no supported stacks detected (TS/JS, Go, Python, Shell, Kotlin)")
 		return
 	}
 	fmt.Fprintf(w, "Detected stacks: %s\n", strings.Join(rep.Stacks, ", "))
 	if len(rep.Suppressions) > 0 {
 		var parts []string
-		for _, k := range []string{"ts", "go", "python", "shell"} {
+		for _, k := range []string{"ts", "go", "python", "shell", "kotlin"} {
 			if n := rep.Suppressions[k]; n > 0 {
 				parts = append(parts, fmt.Sprintf("%s=%d", k, n))
 			}
