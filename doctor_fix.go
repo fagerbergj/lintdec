@@ -51,7 +51,7 @@ Rules:
 2. For TS/JS: if eslint is NOT listed in package.json dependencies/devDependencies, emit .oxlintrc.json (zero-dependency Oxlint) instead of eslint.config.* with uninstalled imports. When editing an existing ESLint flat config, place reportUnusedDisableDirectives: "error" inside linterOptions (NEVER inside rules), and never reference plugins not installed in package.json.
 3. For Go: emit v2 .golangci.yml (version: "2", run.timeout: 5m, relative-path-mode: gomod, linters.default: standard plus bodyclose/copyloopvar/errorlint/gocritic/gosec/makezero/modernize/nilerr/nilnesserr/nilnil/noctx/nolintlint, govet enable-all minus fieldalignment, exclusions generated: strict / warn-unused: true / presets: [], issues max-issues-per-linter: 0 / max-same-issues: 0 / uniq-by-line: false) and run golangci/golangci-lint-action@v9 with --new-from-merge-base=origin/${{ github.base_ref }} gated on if: github.event_name == 'pull_request' (or bare --new-from-merge-base).
 4. For Python and Shell: put Ruff in ruff.toml (extend-select = ["E", "F", "I", "B", "UP", "SIM", "FURB", "RUF"], ignore = ["E501"]), Mypy in mypy.ini (strict = True, warn_unused_configs = True, warn_redundant_casts = True, warn_unused_ignores = True, strict_equality = True), and ShellCheck in .shellcheckrc (external-sources=true, source-path=SCRIPTDIR; never blanket-disable SC2086).
-5. For Kotlin / Android: emit standalone detekt.yml (build.maxIssues: 0, potential-bugs / exceptions / coroutines active) or Android lint.xml; never edit build.gradle(.kts) directly.
+5. For Kotlin / Android: emit a minimal standalone detekt.yml designed for --build-upon-default-config (ONLY build.maxIssues: 0, config: { validation: true, warningsAsErrors: true }, and minimal Compose overrides such as naming.FunctionNaming.ignoreAnnotated: ['Composable'] and style.UnusedPrivateMember.ignoreAnnotated: ['Preview', 'Composable']; NEVER enumerate all default rules or invent unverified Detekt property names) or Android lint.xml; never edit build.gradle(.kts) directly. In .github/workflows/lint.yml, run detekt-cli with --config detekt.yml --build-upon-default-config diff-gated on changed *.kt files on pull_request (joining changed files with commas for --input, skipping cleanly when no *.kt files changed).
 6. For CI workflows: prefer adding a dedicated .github/workflows/lint.yml over modifying existing release/deploy workflows; NEVER downgrade an existing passing whole-tree lint command to diff-only (tighten with --max-warnings 0); compute changed files inline with bash mapfile -t files < <(git diff --name-only --diff-filter=ACMR ...) instead of steps.*.outputs.* indirection; prefer official actions over curl/wget | sh; never use pull_request_target, permissions: write-all, || true, or continue-on-error: true; and read language versions from manifests (e.g. go-version-file: go.mod).
 7. Do not rewrite any existing file that was marked omitted or truncated in the prompt.`
 
@@ -343,12 +343,21 @@ func verifyContainment(root, clean string) error {
 func callDoctorChat(ctx context.Context, ep endpoint, temp float64, userPrompt string) (string, string, error) {
 	body := map[string]any{
 		"model": ep.Model, "temperature": temp, "max_tokens": 8192,
-		"chat_template_kwargs": map[string]any{"enable_thinking": false},
+		"reasoning_effort": "low",
 		"messages": []map[string]string{
 			{"role": "system", "content": doctorFixSystemPrompt},
 			{"role": "user", "content": userPrompt},
 		},
 	}
+	text, cost, status, err := postDoctorChat(ctx, ep, body)
+	if err != nil && status == http.StatusBadRequest {
+		delete(body, "reasoning_effort")
+		text, cost, _, err = postDoctorChat(ctx, ep, body)
+	}
+	return text, cost, err
+}
+
+func postDoctorChat(ctx context.Context, ep endpoint, body map[string]any) (string, string, int, error) {
 	payload, _ := json.Marshal(body)
 	url := strings.TrimRight(ep.BaseURL, "/") + "/chat/completions"
 	httpc := &http.Client{Timeout: 180 * time.Second}
@@ -356,30 +365,30 @@ func callDoctorChat(ctx context.Context, ep endpoint, temp float64, userPrompt s
 	for attempt := 0; ; attempt++ {
 		req, err := http.NewRequestWithContext(ctx, "POST", url, bytes.NewReader(payload))
 		if err != nil {
-			return "", "", err
+			return "", "", 0, err
 		}
 		req.Header.Set("Content-Type", "application/json")
 		res, err := authorizedDo(httpc, req, ep.source, ep.APIKey)
 		if err != nil {
-			return "", "", err
+			return "", "", 0, err
 		}
 		if (res.StatusCode == http.StatusTooManyRequests || res.StatusCode >= 500) && attempt < 2 {
 			res.Body.Close()
 			select {
 			case <-ctx.Done():
-				return "", "", ctx.Err()
+				return "", "", 0, ctx.Err()
 			case <-time.After(time.Duration(attempt+1) * time.Second):
 			}
 			continue
 		}
 		defer res.Body.Close()
 		if res.StatusCode < 200 || res.StatusCode >= 300 {
-			return "", "", errors.New(responseError(res, ep.source, ep.APIKey))
+			return "", "", res.StatusCode, errors.New(responseError(res, ep.source, ep.APIKey))
 		}
 		var usage *chatUsage
 		text, err := decodeCompletion(res.Body, &usage)
 		costs.recordChat(usage, reportsProviderCost(ep.BaseURL))
-		return text, formatCost(costs.snapshot()), err
+		return text, formatCost(costs.snapshot()), res.StatusCode, err
 	}
 }
 
