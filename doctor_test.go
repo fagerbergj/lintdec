@@ -886,6 +886,51 @@ func TestDoctorKotlinAndAndroid(t *testing.T) {
 		}
 	})
 
+	t.Run("small android repo with manifest and lint.xml only", func(t *testing.T) {
+		dir := t.TempDir()
+		writeTestFiles(t, dir, map[string]string{
+			"app/src/main/AndroidManifest.xml": "<manifest/>\n",
+			"app/lint.xml":                     "<lint/>\n",
+			"app/src/main/java/App.kt":         "class App\n",
+		})
+		rep, err := runDoctorAudit(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Contains(rep.Stacks, "kotlin") {
+			t.Fatalf("expected kotlin stack for AndroidManifest+lint.xml+kt, got %v", rep.Stacks)
+		}
+		if !findingIDs(rep)["kotlin-missing-detekt"] {
+			t.Fatalf("expected kotlin-missing-detekt, got %+v", rep.Findings)
+		}
+	})
+
+	t.Run("detekt active false after autoCorrect or sub-rule and Kotlin DSL setters", func(t *testing.T) {
+		if detektConfigWeakened("potential-bugs:\n  autoCorrect: true\n  active: false\n") == "" {
+			t.Fatal("expected active: false after autoCorrect: true to fire")
+		}
+		if detektConfigWeakened("potential-bugs:\n  UnsafeCast:\n    active: false\n  active: false\n") == "" {
+			t.Fatal("expected set-level active: false after sub-rule to fire")
+		}
+		if detektConfigWeakened("potential-bugs:\n  UnsafeCast:\n    active: false\n") != "" {
+			t.Fatal("sub-rule active: false alone must not fire")
+		}
+		dir := t.TempDir()
+		writeTestFiles(t, dir, map[string]string{
+			"app/build.gradle.kts": "plugins { alias(libs.plugins.kotlin.android) }\nandroid { lint { abortOnError.set(false) } }\ndetekt { ignoreFailures.set(true) }\n",
+			"app/src/Main.kt":      "class Main\n",
+			".github/workflows/ci.yml": "on: [pull_request]\njobs:\n  check:\n    steps:\n      - run: ./gradlew lintDebug detekt\n",
+		})
+		rep, err := runDoctorAudit(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids := findingIDs(rep)
+		if !ids["android-lint-abort-off"] || !ids["kotlin-detekt-weakened"] {
+			t.Fatalf("expected abortOnError.set(false) and ignoreFailures.set(true) findings, got %+v", rep.Findings)
+		}
+	})
+
 	t.Run("doctor --fix allows detekt.yml and lint.xml but refuses build.gradle.kts", func(t *testing.T) {
 		if !isDoctorWritablePath("detekt.yml") || !isDoctorWritablePath("app/lint.xml") {
 			t.Fatal("expected detekt.yml and lint.xml to be writable by doctor --fix")

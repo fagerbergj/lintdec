@@ -76,9 +76,9 @@ var (
 	doctorSuppKotlinRe = regexp.MustCompile(`(?i)(?:@(?:file:)?Suppress(?:Lint)?\s*\(|(?://|/\*)\s*noinspection\b)`)
 	kotlinGradlePluginRe = regexp.MustCompile(`(?i)(?:kotlin\s*\(\s*["']|org\.jetbrains\.kotlin|libs\.plugins\.kotlin|kotlin[-.]android|kotlin[-.]jvm|kotlin[-.]multiplatform)`)
 	androidGradleRe      = regexp.MustCompile(`(?im)(?:com\.android\.(?:application|library)|libs\.plugins\.android\.|^\s*android\s*\{)`)
-	kotlinGradleLinterRe = regexp.MustCompile(`(?i)\b(?:io\.gitlab\.arturbosch\.detekt|dev\.detekt|detekt|ktlint|spotless)\b`)
-	androidAbortOffRe    = regexp.MustCompile(`(?i)\babortOnError\s*(?:=|\s)\s*false\b`)
-	kotlinIgnoreFailRe   = regexp.MustCompile(`(?i)\bignoreFailures\s*(?:=|\s)\s*true\b`)
+	kotlinGradleLinterRe = regexp.MustCompile(`(?im)(?:io\.gitlab\.arturbosch\.detekt|dev\.detekt|org\.jlleitschuh\.gradle\.ktlint|com\.diffplug\.spotless|libs\.plugins\.[a-z0-9_.]*(?:detekt|ktlint|spotless)|^\s*(?:detekt|ktlint|spotless)\s*\{)`)
+	androidAbortOffRe    = regexp.MustCompile(`(?i)\babortOnError(?:\s*\.\s*set\s*\(\s*false\s*\)|\s*(?:=|\s)\s*false\b)`)
+	kotlinIgnoreFailRe   = regexp.MustCompile(`(?i)\bignoreFailures(?:\s*\.\s*set\s*\(\s*true\s*\)|\s*(?:=|\s)\s*true\b)`)
 	detektMaxIssuesOffRe = regexp.MustCompile(`(?i)\bmaxIssues\s*:\s*-1\b`)
 	detektCoreSets       = map[string]bool{"potential-bugs": true, "exceptions": true, "coroutines": true}
 	tsStrictTrueRe   = regexp.MustCompile(`"strict"\s*:\s*true\b`)
@@ -255,7 +255,7 @@ func runDoctorAuditWithExclude(root string, excludes []string) (DoctorReport, er
 		rep.Stacks = append(rep.Stacks, "shell")
 		rep.Findings = append(rep.Findings, auditShell(inv)...)
 	}
-	if inv.kotlinCount >= 3 || (inv.kotlinManifest && inv.kotlinCount > 0) || len(inv.configs["kotlin_lint"]) > 0 {
+	if hasKotlinStack(inv) {
 		rep.Stacks = append(rep.Stacks, "kotlin")
 		rep.Findings = append(rep.Findings, auditKotlin(inv)...)
 	}
@@ -263,6 +263,13 @@ func runDoctorAuditWithExclude(root string, excludes []string) (DoctorReport, er
 		rep.Findings = append(rep.Findings, auditCI(inv, rep.Stacks)...)
 	}
 	return rep, nil
+}
+
+func hasKotlinStack(inv repoInventory) bool {
+	if inv.kotlinCount >= 3 || len(inv.configs["kotlin_lint"]) > 0 {
+		return true
+	}
+	return inv.kotlinCount > 0 && (inv.kotlinManifest || inv.hasAndroid || len(inv.configs["android_lint"]) > 0)
 }
 
 func scanDoctorRepo(root string, excludes []string) (repoInventory, error) {
@@ -513,10 +520,11 @@ func recordKotlinDoctorConfig(inv *repoInventory, base, abs, rel string) bool {
 	case isGradleBuildFile(base):
 		inv.configs["gradle"] = append(inv.configs["gradle"], rel)
 		if b, ok := readSmallFile(abs); ok {
-			if kotlinGradlePluginRe.Match(b) {
+			cleaned := stripJSONComments(b)
+			if kotlinGradlePluginRe.Match(cleaned) {
 				recordManifest(inv, "kotlin", rel)
 			}
-			if !isExampleOrFixturePath(rel) && androidGradleRe.Match(b) {
+			if !isExampleOrFixturePath(rel) && androidGradleRe.Match(cleaned) {
 				inv.hasAndroid = true
 			}
 		}
@@ -942,13 +950,14 @@ func inspectGradleFiles(inv repoInventory) (hasLinter bool, abortOffFile, ignore
 			continue
 		}
 		cleaned := string(stripJSONComments(b))
-		if kotlinGradleLinterRe.MatchString(cleaned) {
+		fileHasLinter := kotlinGradleLinterRe.MatchString(cleaned)
+		if fileHasLinter {
 			hasLinter = true
 		}
 		if abortOffFile == "" && androidAbortOffRe.MatchString(cleaned) {
 			abortOffFile = rel
 		}
-		if ignoreFailFile == "" && kotlinIgnoreFailRe.MatchString(cleaned) {
+		if ignoreFailFile == "" && fileHasLinter && kotlinIgnoreFailRe.MatchString(cleaned) {
 			ignoreFailFile = rel
 		}
 	}
@@ -961,7 +970,7 @@ func detektConfigWeakened(text string) string {
 	if detektMaxIssuesOffRe.MatchString(cleaned) {
 		return "maxIssues: -1 disables issue failure threshold"
 	}
-	curSet, curIndent := "", -1
+	curSet, childIndent := "", -1
 	for line := range strings.SplitSeq(cleaned, "\n") {
 		trimmed := strings.TrimSpace(line)
 		if trimmed == "" {
@@ -971,19 +980,17 @@ func detektConfigWeakened(text string) string {
 		if indent == 0 && strings.HasSuffix(trimmed, ":") {
 			name := strings.TrimSuffix(trimmed, ":")
 			if detektCoreSets[name] {
-				curSet, curIndent = name, 0
+				curSet, childIndent = name, -1
 			} else {
-				curSet, curIndent = "", -1
+				curSet, childIndent = "", -1
 			}
 			continue
 		}
-		if curSet != "" && indent > curIndent {
-			// Only direct children of the rule set (e.g., 2-space indent) toggle the set itself;
-			// deeper entries toggle individual sub-rules.
-			if curIndent == 0 {
-				curIndent = indent
+		if curSet != "" && indent > 0 {
+			if childIndent < 0 {
+				childIndent = indent
 			}
-			if indent == curIndent && strings.HasPrefix(trimmed, "active:") && strings.TrimSpace(strings.TrimPrefix(trimmed, "active:")) == "false" {
+			if indent == childIndent && strings.HasPrefix(trimmed, "active:") && strings.TrimSpace(strings.TrimPrefix(trimmed, "active:")) == "false" {
 				return fmt.Sprintf("core rule set %q disabled", curSet)
 			}
 		}
