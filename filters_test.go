@@ -152,25 +152,34 @@ func TestRuleEligibleDeterministicFilters(t *testing.T) {
 		{"sql-dangerous-cascade", Unit{Kind: "SQLTable", Text: "CREATE TABLE invoices (id BIGINT PRIMARY KEY, user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE RESTRICT);"}, false},
 
 		{"ui-slop-chrome", Unit{Kind: "Function", File: "web/Card.tsx", Text: "function Card() { return <div className=\"border-l-4 border-indigo-500 p-4\">Hi</div>; }"}, true},
+		{"ui-slop-chrome", Unit{Kind: "Function", File: "web/Card.tsx", Text: "function Card() { return <div className=\"border-l-[2px] border-indigo-500 p-4\">Hi</div>; }"}, true},
+		{"ui-slop-chrome", Unit{Kind: "Function", File: "web/Glass.tsx", Text: "function Card() { return <div className=\"backdrop-blur bg-white p-4\">Hi</div>; }"}, true},
 		{"ui-slop-chrome", Unit{Kind: "Function", File: "web/Hero.tsx", Text: "function Hero() { return <h1 className=\"bg-gradient-to-r from-indigo-500 to-cyan-400 bg-clip-text\">App</h1>; }"}, true},
 		{"ui-slop-chrome", Unit{Kind: "Function", File: "web/Card.tsx", Text: "function Card() { return <div className=\"rounded-2xl border border-line bg-surface p-4\">Hi</div>; }"}, false},
 		{"ui-slop-chrome", Unit{Kind: "Function", File: "app/HomeScreen.kt", Text: "@Composable fun HomeCard() { Surface(shadowElevation = 12.dp) { Text(\"Hi\") } }"}, true},
+		{"ui-slop-chrome", Unit{Kind: "Function", File: "app/HomeScreen.kt", Text: "@Composable fun Badge() { Box(Modifier.background(Brush.sweepGradient(listOf(a, b)))) }"}, true},
 		{"ui-slop-chrome", Unit{Kind: "Function", File: "app/HomeScreen.kt", Text: "@Composable fun HomeCard() { Surface(tonalElevation = 2.dp) { Text(\"Hi\") } }"}, false},
 
-		{"ui-slop-copy", Unit{Kind: "Function", File: "web/Hero.tsx", Text: "function Hero() { return <h1>Supercharge your workflow seamlessly</h1>; }"}, true},
+		{"ui-slop-copy", Unit{Kind: "Function", File: "web/Hero.tsx", Text: "function Hero() { return <h1>Supercharging your workflow seamlessly</h1>; }"}, true},
+		{"ui-slop-copy", Unit{Kind: "Function", File: "app/Latest.kt", Text: "@Composable fun Latest() { Text(\"Supercharge your night\") }"}, true},
+		{"ui-slop-copy", Unit{Kind: "Function", File: "app/Contest.kt", Text: "@Composable fun Contest() { Text(\"Unleash the power\") }"}, true},
 		{"ui-slop-copy", Unit{Kind: "Function", File: "web/Hero.tsx", Text: "function Hero() { return <h1>Track nightly drinks and BAC</h1>; }"}, false},
 
 		{"ui-dead-control", Unit{Kind: "Function", File: "web/Bar.tsx", Text: "function Bar() { return <button onClick={() => {}}>Save</button>; }"}, true},
+		{"ui-dead-control", Unit{Kind: "Function", File: "web/Bar.tsx", Text: "function Bar() { return <button disabled>Save</button>; }"}, true},
+		{"ui-dead-control", Unit{Kind: "Function", File: "web/Bar.tsx", Text: "function Bar() { return <a href={'#'}>More</a>; }"}, true},
 		{"ui-dead-control", Unit{Kind: "Function", File: "app/LogScreen.kt", Text: "@Composable fun Chip() { FilterChip(selected = false, onClick = {}, label = { Text(\"Today\") }) }"}, true},
+		{"ui-dead-control", Unit{Kind: "Function", File: "app/LogScreen.kt", Text: "@Composable fun Field() { OutlinedTextField(value = \"\", onValueChange = {}, enabled = false) }"}, true},
 		{"ui-dead-control", Unit{Kind: "Function", File: "web/Bar.stories.tsx", Text: "export function Story() { return <button onClick={() => {}}>Save</button>; }"}, false},
 		{"ui-dead-control", Unit{Kind: "Function", File: "web/Bar.tsx", Text: "function Bar({ onSave }) { return <button onClick={onSave}>Save</button>; }"}, false},
 
-		{"ui-missing-states", Unit{Kind: "Function", File: "web/List.tsx", Text: "function List() { const { data } = useQuery('items', load); return <ul>{data.map(x => <li key={x}>{x}</li>)}</ul>; }"}, true},
-		{"ui-missing-states", Unit{Kind: "Function", File: "web/List.tsx", Text: "function List() { const { data, isLoading, error } = useQuery('items', load); if (isLoading) return <p>Loading</p>; if (error) return <p>Err</p>; return <ul/>; }"}, false},
+		{"ui-missing-states", Unit{Kind: "Function", File: "web/List.tsx", Text: "function List() { const { data, error } = useQuery('items', load); return <ul>{data.map(x => <li key={x}>{x}</li>)}</ul>; }"}, true},
+		{"ui-missing-states", Unit{Kind: "Function", File: "web/List.tsx", Text: "function List() { const { data, isLoading, isError } = useQuery('items', load); if (isLoading) return <p>Loading</p>; if (isError) return <p>Err</p>; return <ul/>; }"}, false},
 		{"ui-missing-states", Unit{Kind: "Function", File: "app/HomeScreen.kt", Text: "@Composable fun Bac(bac: Double) { Text(String.format(\"%.2f\", bac)) }"}, true},
 		{"ui-missing-states", Unit{Kind: "Function", File: "app/HomeScreen.kt", Text: "@Composable fun Bac(bac: Double) { val safe = if (bac.isFinite()) bac else 0.0; Text(String.format(\"%.2f\", safe)) }"}, false},
 
 		{"compose-hardcoded-color", Unit{Kind: "Function", File: "app/HomeScreen.kt", Text: "@Composable fun Banner() { Surface(color = Color(0xFF40C4FF)) { Text(\"Hi\", color = Color.White) } }"}, true},
+		{"compose-hardcoded-color", Unit{Kind: "Function", File: "app/HomeScreen.kt", Text: "@Composable fun Banner() { Surface(color = Color(0xFF40C4FF.toInt())) { Text(\"Hi\") } }"}, true},
 		{"compose-hardcoded-color", Unit{Kind: "Function", File: "app/ui/theme/Theme.kt", Text: "val Light = lightColorScheme(primary = Color(0xFF2F5BE0))"}, false},
 		{"compose-hardcoded-color", Unit{Kind: "Function", File: "app/HomeScreen.kt", Text: "@Preview @Composable fun BannerPreview() { Surface(color = Color.White) {} }"}, false},
 		{"compose-hardcoded-color", Unit{Kind: "Function", File: "app/HomeScreen.kt", Text: "@Composable fun Banner() { Surface(color = MaterialTheme.colorScheme.surfaceContainer) { Text(\"Hi\") } }"}, false},
@@ -181,6 +190,8 @@ func TestRuleEligibleDeterministicFilters(t *testing.T) {
 		{"compose-layout-clipping", Unit{Kind: "Function", File: "app/MainScreen.kt", Text: "@Composable fun Main() { Scaffold { innerPadding -> Column(Modifier.padding(innerPadding)) { Text(\"Hi\") } } }"}, false},
 
 		{"compose-a11y-target", Unit{Kind: "Function", File: "app/HomeScreen.kt", Text: "@Composable fun TinyBtn() { Box(Modifier.size(24.dp).clickable { go() }) { Icon(Icons.Default.Add, contentDescription = null) } }"}, true},
+		{"compose-a11y-target", Unit{Kind: "Function", File: "app/HomeScreen.kt", Text: "@Composable fun IconBtn() { Box(Modifier.clickable { go() }) { Icon(Icons.Default.Add, null) } }"}, true},
+		{"compose-a11y-target", Unit{Kind: "Function", File: "app/HomeScreen.kt", Text: "@Composable fun ImgBtn() { Box(Modifier.clickable { go() }) { Image(painter = painterResource(R.drawable.x), contentDescription = null) } }"}, true},
 		{"compose-a11y-target", Unit{Kind: "Function", File: "app/HomeScreen.kt", Text: "@Composable fun GoodBtn() { IconButton(onClick = { go() }) { Icon(Icons.Default.Add, contentDescription = \"Add drink\") } }"}, false},
 		{"compose-a11y-target", Unit{Kind: "Function", File: "app/NavBar.kt", Text: "@Composable fun Nav() { NavigationBar { NavigationBarItem(selected = true, onClick = {}, icon = { Icon(Icons.Default.Person, null) }); NavigationBarItem(selected = false, onClick = {}, icon = { Icon(Icons.Default.Person, null) }) } }"}, true},
 	}

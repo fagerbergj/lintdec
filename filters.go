@@ -47,20 +47,20 @@ var (
 	sqlNotNullOrPKRe   = regexp.MustCompile(`(?i)\b(?:not\s+null|primary\s+key)\b`)
 	sqlTableClauseRe   = regexp.MustCompile(`(?i)^\s*(?:constraint|check|unique|primary\s+key|foreign\s+key|index|key)\b`)
 	sqlCascadeRe       = regexp.MustCompile(`(?i)\bon\s+delete\s+cascade\b`)
-	uiLeftStripeRe     = regexp.MustCompile(`(?i)\bborder-l-(?:[24]|\[[34]px\])\b|border-left\s*:\s*[34]px\s+solid`)
-	uiGlassRe          = regexp.MustCompile(`\bbackdrop-blur-\w+`)
-	uiGlassBgRe        = regexp.MustCompile(`\bbg-(?:white|black|slate|zinc|neutral)/\d+`)
+	uiLeftStripeRe     = regexp.MustCompile(`(?i)\bborder-l-(?:[24]\b|\[[234]px\])|border-left\s*:\s*[234]px\s+solid`)
+	uiGlassRe          = regexp.MustCompile(`\bbackdrop-blur(?:-\w+)?\b`)
+	uiGlassBgRe        = regexp.MustCompile(`\bbg-(?:white|black|slate|zinc|neutral)(?:-\d+)?(?:/\d+)?\b`)
 	uiGradTextRe       = regexp.MustCompile(`\bbg-clip-text\b`)
 	uiPurpleGradRe     = regexp.MustCompile(`\bfrom-(?:indigo|violet|purple|fuchsia)-\d+\b[\s\S]{0,80}\bto-(?:cyan|pink|violet|indigo|fuchsia|purple)-\d+\b`)
-	composeGradRe      = regexp.MustCompile(`\bBrush\.(?:linear|radial)Gradient\s*\(`)
+	composeGradRe      = regexp.MustCompile(`\bBrush\.(?:linear|radial|sweep)Gradient\s*\(`)
 	composeShadowRe    = regexp.MustCompile(`(?:shadowElevation\s*=\s*|\.shadow\s*\(\s*)(?:[89]|\d{2,})(?:\.\d+)?\.dp\b`)
-	uiBuzzwordRe       = regexp.MustCompile(`(?i)\b(?:supercharge|seamless(?:ly)?|elevate\s+your|unleash|harness\s+the\s+power|next-generation|cutting-edge|revolutioni[sz]e|transform\s+your|10x\s+your|unlock\s+the\s+power)\b`)
-	uiDeadControlRe    = regexp.MustCompile(`onClick\s*=\s*\{\s*(?:\(\s*\)\s*=>\s*\{\s*\})?\s*\}|href\s*=\s*["']#["']|(?i)["'<>][^"'<>]{0,20}\bcoming\s+soon\b`)
-	uiAsyncStateRe     = regexp.MustCompile(`\b(?:useQuery|useSWR|collectAsState|collectAsStateWithLifecycle)\s*\(`)
-	uiStateGuardCueRe  = regexp.MustCompile(`(?i)\b(?:isLoading|loading|isPending|isError|error|isEmpty|empty|placeholder|skeleton|UiState)\b`)
+	uiBuzzwordRe       = regexp.MustCompile(`(?i)\b(?:supercharg\w*|seamless(?:ly)?|elevat\w*\s+your|unleash\w*|harness\w*\s+the\s+power|next-generation|cutting-edge|revolutioni[sz]\w*|transform\w*\s+your|10x\s+your|unlock\w*\s+the\s+power)\b`)
+	uiDeadControlRe    = regexp.MustCompile(`onClick\s*=\s*\{\s*(?:\(\s*\)\s*=>\s*\{\s*\})?\s*\}|href\s*=\s*\{?\s*["']#["']\s*\}?|(?i)["'<>][^"'<>]{0,20}\bcoming\s+soon\b|<[^>]*\bdisabled(?:\s*=\s*(?:true|\{\s*true\s*\}))?(?:\s|>|/)|\benabled\s*=\s*false\b`)
+	uiAsyncStateRe     = regexp.MustCompile(`\b(?:useQuery|useSWR|collectAsState|collectAsStateWithLifecycle)\s*\(|\buseEffect\s*\([\s\S]{0,200}\bfetch\s*\(`)
+	uiStateGuardCueRe  = regexp.MustCompile(`\b(?:isLoading|isPending|isError|isEmpty|Loading|ErrorState|EmptyState|UiState|skeleton|Skeleton)\b`)
 	composeFloatFmtRe  = regexp.MustCompile(`Text\s*\([^)]*(?:\.toString\(\)|%\.\d*f)`)
 	composeFiniteRe    = regexp.MustCompile(`\b(?:isFinite|isNaN|isInfinite)\b`)
-	composeColorLitRe  = regexp.MustCompile(`\bColor\s*\(\s*0x[0-9A-Fa-f]{6,8}\s*\)|\bColor\.(?:White|Black|Red|Green|Blue|Cyan|Magenta|Yellow|Gray|DarkGray|LightGray)\b`)
+	composeColorLitRe  = regexp.MustCompile(`\bColor\s*\(\s*0x[0-9A-Fa-f]{6,8}\b|\bColor\.(?:White|Black|Red|Green|Blue|Cyan|Magenta|Yellow|Gray|DarkGray|LightGray)\b`)
 	composeUICueRe     = regexp.MustCompile(`@Composable\b|\b(?:Surface|Card|Text|Box|Row|Column|Scaffold|TopAppBar|NavigationBar|Icon|Button|Modifier)\b`)
 	composeTextFieldRe = regexp.MustCompile(`\b(?:Outlined|Basic)?TextField\s*\(`)
 	composeScrollRe    = regexp.MustCompile(`\b(?:verticalScroll|LazyColumn|LazyVerticalGrid|imePadding)\b`)
@@ -72,7 +72,7 @@ var (
 	composeClickRe     = regexp.MustCompile(`\.(?:clickable|combinedClickable)\b`)
 	composeMinTouchRe  = regexp.MustCompile(`\b(?:minimumInteractiveComponentSize|sizeIn)\b`)
 	composeNavItemRe   = regexp.MustCompile(`\b(?:NavigationBarItem|ShortNavigationBarItem)\s*\(`)
-	composeNullDescRe  = regexp.MustCompile(`\b(?:Icon|Image)\s*\([^)]*contentDescription\s*=\s*null`)
+	composeNullDescRe  = regexp.MustCompile(`(?s)\b(?:Icon|Image)\s*\(.*?(?:,\s*null\b|contentDescription\s*=\s*null)`)
 )
 
 // ruleFilters maps rule IDs to deterministic pre-filters; suppression-no-reason filters by construction via Directive kind.
@@ -191,17 +191,22 @@ func hasSQLWrite(text string) bool {
 }
 
 func isTestFilePath(filePath string) bool {
-	p := strings.ToLower(strings.ReplaceAll(filePath, "\\", "/"))
-	base := p
-	if _, after, ok := strings.CutLast(p, "/"); ok {
-		base = after
+	origNorm := strings.ReplaceAll(filePath, "\\", "/")
+	origBase := origNorm
+	if _, after, ok := strings.CutLast(origNorm, "/"); ok {
+		origBase = after
 	}
+	p := strings.ToLower(origNorm)
+	base := strings.ToLower(origBase)
 	dirPath := "/" + strings.TrimPrefix(p, "/")
 	return strings.HasSuffix(base, "_test.go") ||
 		strings.Contains(base, ".test.") ||
 		strings.Contains(base, ".spec.") ||
 		strings.HasPrefix(base, "test_") ||
-		strings.HasSuffix(base, "test.kt") ||
+		strings.HasSuffix(origBase, "Test.kt") ||
+		strings.HasSuffix(origBase, "Tests.kt") ||
+		strings.HasSuffix(base, "_test.kt") ||
+		base == "test.kt" ||
 		strings.Contains(dirPath, "/test/") ||
 		strings.Contains(dirPath, "/tests/") ||
 		strings.Contains(dirPath, "/androidtest/") ||

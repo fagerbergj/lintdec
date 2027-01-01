@@ -50,7 +50,7 @@ var ruleVetoes = map[string]string{
 	"ui-missing-states":             "Is TARGET a pure presentational component whose parent owns loading, empty, and error states, OR does it guard non-finite/missing numeric or profile values before rendering?",
 	"compose-hardcoded-color":       "Is the color literal in TARGET inside a theme definition, @Preview function, chart/map data series with a legend, user color picker, or Color.Transparent/Color.Unspecified rather than hardcoding a UI surface, text, or icon color in a production screen?",
 	"compose-layout-clipping":       "Is the form in TARGET inside a scrollable parent or dialog that handles scroll and IME insets, does the Scaffold content explicitly apply safeDrawingPadding()/windowInsetsPadding(), OR is the fixed Modifier.width(...) applied to an icon, avatar, divider, or fixed-width chip rather than squeezing a text label?",
-	"compose-a11y-target":           "Does the interactive control in TARGET rely on a Material component (such as IconButton) that already pads its hit target to 48dp, is the Icon/Image purely decorative or already labeled by a sibling Text inside the same clickable Button/NavigationBarItem, and does any NavigationBar have 3-5 destinations with distinct icons?",
+	"compose-a11y-target":           "Does the interactive control in TARGET rely on a Material component (such as IconButton) that already pads its hit target to 48dp, is the Icon/Image purely decorative or already labeled by a sibling Text inside the same clickable Button/NavigationBarItem, and does any NavigationBar have up to 5 destinations with distinct icons?",
 }
 
 // ruleFloors: tuned per rule on labeled findings, with 30% of files held out; unlisted rules need 0.75.
