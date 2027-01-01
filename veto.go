@@ -6,11 +6,12 @@ const vetoConfidence = 0.5
 
 var ruleVetoes = map[string]string{
 	"flakey-test":               "Would this test pass reliably even on a slow, heavily loaded machine: every sleep only simulates a delay or bounds a failure path, every deadline is generous, and no assertion depends on goroutine order or wall-clock speed?",
+	"tautology-test":            "Does the test in TARGET exercise a production function, method, or helper (including mutating a local collection, map, buffer, or state passed into it) and make an assertion that would fail if that production code were broken?",
 	"incomplete-assertion":      "Does the test assert every behavior its name or doc comment promises, even if it leaves incidental fields or return values unchecked?",
 	"swallowed-error":           "Is any ignored or replaced error in TARGET deliberate and harmless: best-effort work, a value that cannot realistically fail, idiomatic cleanup, or a fallback the code or a comment documents?",
-	"comment-contradicts-code":  "Is every claim in the comment that can be checked against the visible code consistent with that code?",
+	"comment-contradicts-code":  "Is every directly verifiable claim in the comment consistent with the visible code in CONTEXT, OR does the comment only reference adjacent or embedded types, sibling files, general module/schema invariants, or a test assertion checking cumulative counter/state established earlier in the test outside CONTEXT rather than directly contradicting a visible call, branch, flag, or value in CONTEXT?",
 	"stub-body":                 "Is the minimal body intentional: a no-op or placeholder its name or comment describes, a generated or dependency-injection stub, or an implementation whose contract is to do nothing?",
-	"iface-leaky":               "Is this interface a deliberately thin wrapper or test seam over a client or SDK, where exposing that client's types is the point?",
+	"iface-leaky":               "Is this interface either a deliberately thin wrapper or test seam over a client or SDK, OR a plain data, state, options, props, or UI-hook contract interface (rather than an abstraction hiding an implementation) that does not expose concrete internal runtime handles such as timers, sockets, DB pools, or private caches?",
 	"file-several-jobs":         "Do all the declarations serve one purpose, such as one command, one feature, or one test subject with its helpers?",
 	"name-mismatch":             "Does the body do what its name says, read plainly?",
 	"comment-hedge":             "Does the comment state a known fact or documented limitation rather than leave doubt about whether the code is correct?",
@@ -33,14 +34,14 @@ var ruleVetoes = map[string]string{
 	"suppression-no-reason":     "Is there a substantive explanatory comment in TARGET (whose leading lines may include the comment directly above the directive) or in SURROUNDING CONTEXT giving a concrete reason, OR is the suppressed line inside a test error-expectation block (such as pytest.raises or toThrow) deliberately triggering a type or expression error to assert that it raises?",
 	"md-no-remediation":         "Does the section in TARGET either give concrete steps to fix or work around the failure, include a fenced code block placeholder (such as [sh code block] or [code block]) introduced by prose naming an action or fix the reader applies, link directly to remediation steps, explicitly explain that no user action is required, or serve as an API or architecture reference table enumerating error types or codes rather than a troubleshooting guide?",
 	"md-packed-paragraph":       "Does every sentence in TARGET develop one continuous topic, argument, or narrative explanation, rather than packing multiple separate flags, caveats, rules, edge cases, or independent reference items into one prose block?",
-	"unbounded-retry":           "Does the retry logic in TARGET cap the number of attempts and back off or delegate to a retry helper, OR is TARGET a pagination, polling, worker, or config-builder function rather than retrying failed attempts in an unbounded loop?",
+	"unbounded-retry":           "Does the retry logic in TARGET cap the number of attempts and back off or delegate to a retry helper, OR is TARGET a user-triggered UI retry callback, a long-lived EventSource/WebSocket stream reconnect timer, or a pagination, polling, worker, or config-builder function rather than an automated request retry loop?",
 	"hand-rolled-stdlib":        "Does TARGET delegate the core parsing, encoding, escaping, or formatting to a dedicated standard library primitive (including calling it first with a runtime feature-detection fallback, not low-level string splitting or replacement), OR does a comment in TARGET or CONTEXT explain a constraint or stricter validation behavior why the standard library is not sufficient here (such as rejecting invalid inputs the standard library accepts, a documented minimal subset, a hot-path allocation constraint, or a zero-dependency requirement)?",
 	"lint-config-weakened":      "Is every disabled rule, warning-only rule, or excluded path in TARGET either standard build/generated/fixture output (such as dist, build, .next, fixtures, node_modules), scoped to tests or stories, or accompanied by a comment explaining the technical reason?",
 }
 
 // ruleFloors: tuned per rule on labeled findings, with 30% of files held out; unlisted rules need 0.75.
 var ruleFloors = map[string]float64{
-	"todo-no-owner": 0.9, "comment-history": 0.85, "flakey-test": 0.8, "comment-long": 0.8,
+	"todo-no-owner": 0.9, "comment-history": 0.85, "comment-contradicts-code": 0.85, "flakey-test": 0.8, "comment-long": 0.8,
 	"comment-tautology": 0.7, "tautology-test": 0.7,
 	"md-inanimate-actor":   0.6,
 	"md-prose-list":        0.85,
