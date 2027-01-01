@@ -1,0 +1,75 @@
+{
+  "db-n-plus-one": {
+    "loud": [
+      {"file": "orders.ts", "line": 8},
+      {"file": "store.go", "line": 10}
+    ],
+    "quiet": [
+      {"file": "orders.ts", "line": 18},
+      {"file": "orders.ts", "line": 28},
+      {"file": "orders.ts", "line": 78}
+    ]
+  },
+  "tx-side-effect": {
+    "loud": [
+      {"file": "orders.ts", "line": 36},
+      {"file": "store.go", "line": 59}
+    ],
+    "quiet": [
+      {"file": "orders.ts", "line": 46},
+      {"file": "orders.ts", "line": 55}
+    ]
+  },
+  "tx-outer-handle": {
+    "loud": [
+      {"file": "orders.ts", "line": 62},
+      {"file": "orders.ts", "line": 70},
+      {"file": "store.go", "line": 76}
+    ],
+    "quiet": [
+      {"file": "orders.ts", "line": 78},
+      {"file": "orders.ts", "line": 46}
+    ]
+  },
+  "tx-check-then-act": {
+    "loud": [
+      {"file": "orders.ts", "line": 88},
+      {"file": "store.go", "line": 22}
+    ],
+    "quiet": [
+      {"file": "orders.ts", "line": 97},
+      {"file": "store.go", "line": 37}
+    ]
+  },
+  "sql-duplicate-fact": {
+    "loud": [
+      {"file": "schema.sql", "line": 1},
+      {"file": "schema.sql", "line": 9}
+    ],
+    "quiet": [
+      {"file": "schema.sql", "line": 16},
+      {"file": "schema.sql", "line": 24}
+    ]
+  },
+  "sql-unconstrained-polymorphic": {
+    "loud": [
+      {"file": "schema.sql", "line": 32},
+      {"file": "schema.sql", "line": 40}
+    ],
+    "quiet": [
+      {"file": "schema.sql", "line": 48},
+      {"file": "schema.sql", "line": 58},
+      {"file": "schema.sql", "line": 67}
+    ]
+  },
+  "sql-dangerous-cascade": {
+    "loud": [
+      {"file": "schema.sql", "line": 74},
+      {"file": "schema.sql", "line": 81}
+    ],
+    "quiet": [
+      {"file": "schema.sql", "line": 88},
+      {"file": "schema.sql", "line": 95}
+    ]
+  }
+}
