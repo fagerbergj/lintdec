@@ -343,12 +343,21 @@ func verifyContainment(root, clean string) error {
 func callDoctorChat(ctx context.Context, ep endpoint, temp float64, userPrompt string) (string, string, error) {
 	body := map[string]any{
 		"model": ep.Model, "temperature": temp, "max_tokens": 8192,
-		"chat_template_kwargs": map[string]any{"enable_thinking": false},
+		"reasoning_effort": "low",
 		"messages": []map[string]string{
 			{"role": "system", "content": doctorFixSystemPrompt},
 			{"role": "user", "content": userPrompt},
 		},
 	}
+	text, cost, status, err := postDoctorChat(ctx, ep, body)
+	if err != nil && status == http.StatusBadRequest {
+		delete(body, "reasoning_effort")
+		text, cost, _, err = postDoctorChat(ctx, ep, body)
+	}
+	return text, cost, err
+}
+
+func postDoctorChat(ctx context.Context, ep endpoint, body map[string]any) (string, string, int, error) {
 	payload, _ := json.Marshal(body)
 	url := strings.TrimRight(ep.BaseURL, "/") + "/chat/completions"
 	httpc := &http.Client{Timeout: 180 * time.Second}
@@ -356,30 +365,30 @@ func callDoctorChat(ctx context.Context, ep endpoint, temp float64, userPrompt s
 	for attempt := 0; ; attempt++ {
 		req, err := http.NewRequestWithContext(ctx, "POST", url, bytes.NewReader(payload))
 		if err != nil {
-			return "", "", err
+			return "", "", 0, err
 		}
 		req.Header.Set("Content-Type", "application/json")
 		res, err := authorizedDo(httpc, req, ep.source, ep.APIKey)
 		if err != nil {
-			return "", "", err
+			return "", "", 0, err
 		}
 		if (res.StatusCode == http.StatusTooManyRequests || res.StatusCode >= 500) && attempt < 2 {
 			res.Body.Close()
 			select {
 			case <-ctx.Done():
-				return "", "", ctx.Err()
+				return "", "", 0, ctx.Err()
 			case <-time.After(time.Duration(attempt+1) * time.Second):
 			}
 			continue
 		}
 		defer res.Body.Close()
 		if res.StatusCode < 200 || res.StatusCode >= 300 {
-			return "", "", errors.New(responseError(res, ep.source, ep.APIKey))
+			return "", "", res.StatusCode, errors.New(responseError(res, ep.source, ep.APIKey))
 		}
 		var usage *chatUsage
 		text, err := decodeCompletion(res.Body, &usage)
 		costs.recordChat(usage, reportsProviderCost(ep.BaseURL))
-		return text, formatCost(costs.snapshot()), err
+		return text, formatCost(costs.snapshot()), res.StatusCode, err
 	}
 }
 

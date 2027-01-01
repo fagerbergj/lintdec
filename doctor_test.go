@@ -948,3 +948,38 @@ func TestDoctorKotlinAndAndroid(t *testing.T) {
 		}
 	})
 }
+
+func TestCallDoctorChatUsesReasoningEffortWithFallback(t *testing.T) {
+	var seen []map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Errorf("decode request: %v", err)
+		}
+		seen = append(seen, body)
+		if _, has := body["reasoning_effort"]; has {
+			http.Error(w, `{"error":"unsupported parameter: reasoning_effort"}`, http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"{\"summary\":\"ok\",\"files\":[]}"}}]}`))
+	}))
+	defer srv.Close()
+
+	ep := endpoint{BaseURL: srv.URL, Model: "jaison/qwen4-35b", Protocol: "openai"}
+	if _, _, err := callDoctorChat(context.Background(), ep, 0, "audit"); err != nil {
+		t.Fatalf("callDoctorChat: %v", err)
+	}
+	if len(seen) != 2 {
+		t.Fatalf("expected 2 attempts (reasoning_effort then fallback), got %d", len(seen))
+	}
+	if _, has := seen[0]["chat_template_kwargs"]; has {
+		t.Fatalf("must not send chat_template_kwargs, got %+v", seen[0])
+	}
+	if seen[0]["reasoning_effort"] != "low" {
+		t.Fatalf("expected first request reasoning_effort=low, got %+v", seen[0]["reasoning_effort"])
+	}
+	if _, has := seen[1]["reasoning_effort"]; has {
+		t.Fatalf("expected fallback request to omit reasoning_effort, got %+v", seen[1])
+	}
+}
