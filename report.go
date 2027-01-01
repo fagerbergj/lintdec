@@ -341,6 +341,7 @@ func emitResults(out, warnings io.Writer, findings []Finding, color bool, create
 				fmt.Fprintf(warnings, "warn: could not remove incomplete private report %q\n", path)
 			}
 		}
+		captureError(fmt.Errorf("save private report: %w", err))
 		width := terminalWidth(os.Stdout)
 		warning := ansi.Hardwrap("warn: could not save private report; showing all findings", max(width-2, 1), true)
 		fmt.Fprintln(warnings, strings.ReplaceAll(warning, "\n", "\n  "))
