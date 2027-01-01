@@ -580,6 +580,7 @@ func runPool(ctx context.Context, jobs []job, o lintOpts, cl *client, ch *cache,
 			if ledgerF != nil {
 				b, _ := json.Marshal(f)
 				if _, werr := ledgerF.Write(append(b, '\n')); werr != nil && ledgerWarn.CompareAndSwap(false, true) {
+					captureError(fmt.Errorf("ledger write failed: %w", werr))
 					prog.warn(fmt.Sprintf("warn: ledger write failed: %v", werr))
 				}
 			}

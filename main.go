@@ -10,30 +10,42 @@ import (
 var version = "dev"
 
 func main() {
-	args := os.Args[1:]
+	os.Exit(runMain(os.Args[1:]))
+}
+
+func runMain(args []string) int {
+	if err := initSentry(); err != nil {
+		fmt.Fprintf(os.Stderr, "warn: sentry disabled: %v\n", err)
+	}
+	defer flushSentry()
+	defer CapturePanicAndFlush()
+	return dispatch(args)
+}
+
+func dispatch(args []string) int {
 	if len(args) > 0 {
 		if fn := subcommand(args[0]); fn != nil {
-			os.Exit(fn(args[1:]))
+			return fn(args[1:])
 		}
 		if args[0] == "lint" {
 			args = args[1:]
 		}
 	}
 	if len(args) == 0 {
-		os.Exit(lintCmd(nil))
+		return lintCmd(nil)
 	}
 	switch args[0] {
 	case "-h", "--help", "help":
 		usage()
-		return
+		return 0
 	case "version", "-v", "--version":
 		fmt.Println("lintdec " + version)
-		return
+		return 0
 	case "--list-rules":
 		listRules()
-		return
+		return 0
 	}
-	os.Exit(lintCmd(args))
+	return lintCmd(args)
 }
 
 func subcommand(name string) func([]string) int {

@@ -44,6 +44,8 @@ Each rule has a fixed severity (`error`, `warning`, or `info`) and a tuned confi
 | `LINTDEC_BASE_URL` | API base URL for a run; `--base-url` overrides it |
 | `LINTDEC_API_KEY` | API key for a run; `--api-key` overrides it |
 | `LINTDEC_ACCESSIBLE` | Set to `1` for plain prompts instead of interactive forms |
+| `LINTDEC_SENTRY_DSN` | Opt-in Sentry or GlitchTip DSN for crash reporting (falls back to `SENTRY_DSN`; disabled when unset) |
+| `LINTDEC_SENTRY_ENVIRONMENT` | Sentry environment tag when crash reporting is enabled (default `cli`) |
 | `OPENROUTER_OIDC_TOKEN_FILE` | Subject-token file for OpenRouter workload identity when no file is saved |
 | `OPENROUTER_FEDERATION_POLICY_ID` | Federation policy ID for OpenRouter workload identity when no policy is saved |
 | `XDG_CONFIG_HOME` | Config directory; the config file is `$XDG_CONFIG_HOME/lintdec/config.json` when set, otherwise `~/.config/lintdec/config.json` |
