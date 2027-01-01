@@ -26,6 +26,27 @@ var (
 	retryRe            = regexp.MustCompile(`(?i)\b(?:retry|retries|retried|backoff|maxRetries|maxAttempts|retryCount|retryDelay)\b|\bfor\s*\{|\bfor\s*\(\s*;\s*;\s*\)|\bwhile\s*\(\s*(?:true|1)\s*\)|\bwhile\s+True\s*:|\bloop\s*\{`)
 	handRolledStdlibRe = regexp.MustCompile(`(?i)(?:base64|uuid|guid|csv|urlencode|querystring|query_?string|parse_?query|escape_?html|unescape_?html|html_?escape|parse_?iso|iso_?8601|deep_?equal|parse_?args|parse_?flags|os\.Args|process\.argv|sys\.argv|0123456789abcdef|ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789|&amp;|&lt;|&gt;)`)
 	lintConfigWeakRe   = regexp.MustCompile(`(?i)(?:\boff\b|\bwarn(?:ing)?\b|\bdisabl(?:e|ed)\b|\bignore[sd]?\b|\bexclude|no-?check|[:,]\s*[01]\b)`)
+	loopIterRe         = regexp.MustCompile(`\b(?:for|while)\b|\.(?:map|forEach|flatMap)\s*\(`)
+	dbCallRe           = regexp.MustCompile(`(?i)\b(?:prisma|drizzle|kysely|knex|sequelize|typeorm|sqlalchemy|psycopg|pgx|gorm|sqlx)\b|\b(?:db|tx|trx|txn|conn|pool|client|cursor|repo|repository|store|dao|session|entityManager|queryRunner)\.(?:query|queryRow|queryContext|exec|execContext|execute|find\w*|create|insert|update|upsert|delete|save|select|selectFrom|insertInto|updateTable|deleteFrom|raw|get|first|one|many|all)\s*\(|\.(?:findUnique|findFirst|findMany|findOneBy|findByPk|selectFrom|insertInto|updateTable|deleteFrom|queryRow|queryContext|execContext)\s*\(`)
+	sqlSelectRe        = regexp.MustCompile(`(?i)\bSELECT\b`)
+	sqlFromRe          = regexp.MustCompile(`(?i)\bFROM\b`)
+	sqlWriteRe         = regexp.MustCompile(`(?i)\b(?:INSERT\s+INTO|UPDATE\s+[A-Za-z0-9_."` + "`" + `]+\s+SET|DELETE\s+FROM)\b`)
+	dbTxRe             = regexp.MustCompile(`(?i)\b(?:\$?transaction|beginTx|beginTransaction|withTransaction|inTransaction|startTransaction)\s*\(`)
+	txSideEffectRe     = regexp.MustCompile(`(?i)\b(?:fetch|axios|http\.(?:Post|Get|Do|Client)|got\.|ky\.|undici|sendMail|sendEmail|mailer|resend|sendgrid|postmark|ses\.|stripe\.|twilio|slack|webhook|publish|enqueue|openai|anthropic|llm|notify|emitEvent)\b`)
+	forEachAsyncRe     = regexp.MustCompile(`\.forEach\s*\(\s*async\b`)
+	dbOuterClientRe    = regexp.MustCompile(`\b(?:db|prisma|pool|conn|client|knex|em|manager|dataSource|pg)\s*\.`)
+	dbTxVarRe          = regexp.MustCompile(`\b(?:tx|trx|txn|txClient|txConn)\b`)
+	dbReadCallRe       = regexp.MustCompile(`(?i)\b(?:findUnique|findFirst|findOne|findById|findByPk|QueryRow(?:Context)?|selectFrom|getById)\s*\(`)
+	dbWriteCallRe      = regexp.MustCompile(`(?i)\.(?:update|updateMany|delete|deleteMany|save|exec|execContext|execute|insert|insertInto|updateTable|deleteFrom)\s*\(`)
+	condBranchRe       = regexp.MustCompile(`\bif\s*[\(\s]`)
+	sqlBoolColRe       = regexp.MustCompile(`(?i)\b(?:is|has|was)_[a-z0-9_]+\b|\bbool(?:ean)?\b`)
+	sqlTimeStatusColRe = regexp.MustCompile(`(?i)\b[a-z0-9_]+_at\b|\btimestamp(?:tz)?\b|\bdatetime\b|\bstatus\b`)
+	sqlDerivedColRe    = regexp.MustCompile(`(?i)\b(?:(?:total|subtotal|line_total|order_total|item_count|items_count|sum|balance)_[a-z0-9_]*|total_cents|total_amount|total_price|item_count|items_count|full_name)\b`)
+	sqlPolyTypeRe      = regexp.MustCompile(`(?i)\b(?:target|entity|owner|parent|subject|resource|object|record|item|commentable|attachable|taggable|notifiable|auditable|polymorphic|source)_(?:type|kind)\b`)
+	sqlIDColRe         = regexp.MustCompile(`(?i)\b[a-z0-9_]+_(?:id|uuid)\b|\breferences\b`)
+	sqlNotNullOrPKRe   = regexp.MustCompile(`(?i)\b(?:not\s+null|primary\s+key)\b`)
+	sqlTableClauseRe   = regexp.MustCompile(`(?i)^\s*(?:constraint|check|unique|primary\s+key|foreign\s+key|index|key)\b`)
+	sqlCascadeRe       = regexp.MustCompile(`(?i)\bon\s+delete\s+cascade\b`)
 )
 
 // ruleFilters maps rule IDs to deterministic pre-filters; suppression-no-reason filters by construction via Directive kind.
@@ -38,17 +59,24 @@ var ruleFilters = map[string]func(Unit) bool{
 	"md-one-sided-alternatives": func(u Unit) bool {
 		return altRefRe.MatchString(u.Text) && (isADRDoc(u) || isRFCDoc(u) || altHeadingRe.MatchString(u.Text))
 	},
-	"md-adr-many-decisions":  isADRDoc,
-	"md-adr-no-cost":         isADRDoc,
-	"md-rfc-no-ask":          isRFCDoc,
-	"test-ignored-no-reason": func(u Unit) bool { return testSkipRe.MatchString(u.Text) },
-	"test-over-mocked":       func(u Unit) bool { return isOverMockCandidate(u.Text) },
-	"test-shared-state":      func(u Unit) bool { return testSharedStateRe.MatchString(u.Text) },
-	"md-no-remediation":      func(u Unit) bool { return remediationHeadRe.MatchString(firstNonEmptyLine(u.Text)) },
-	"md-packed-paragraph":    func(u Unit) bool { return isPackedParagraphCandidate(u.Text) },
-	"unbounded-retry":        func(u Unit) bool { return retryRe.MatchString(u.Text) },
-	"hand-rolled-stdlib":     func(u Unit) bool { return u.End-u.Start+1 >= 8 && handRolledStdlibRe.MatchString(u.Text) },
-	"lint-config-weakened":   func(u Unit) bool { return lintConfigWeakRe.MatchString(u.Text) },
+	"md-adr-many-decisions":         isADRDoc,
+	"md-adr-no-cost":                isADRDoc,
+	"md-rfc-no-ask":                 isRFCDoc,
+	"test-ignored-no-reason":        func(u Unit) bool { return testSkipRe.MatchString(u.Text) },
+	"test-over-mocked":              func(u Unit) bool { return isOverMockCandidate(u.Text) },
+	"test-shared-state":             func(u Unit) bool { return testSharedStateRe.MatchString(u.Text) },
+	"md-no-remediation":             func(u Unit) bool { return remediationHeadRe.MatchString(firstNonEmptyLine(u.Text)) },
+	"md-packed-paragraph":           func(u Unit) bool { return isPackedParagraphCandidate(u.Text) },
+	"unbounded-retry":               func(u Unit) bool { return retryRe.MatchString(u.Text) },
+	"hand-rolled-stdlib":            func(u Unit) bool { return u.End-u.Start+1 >= 8 && handRolledStdlibRe.MatchString(u.Text) },
+	"lint-config-weakened":          func(u Unit) bool { return lintConfigWeakRe.MatchString(u.Text) },
+	"db-n-plus-one":                 func(u Unit) bool { return !isTestFilePath(u.File) && isDBNPlusOneCandidate(u.Text) },
+	"tx-side-effect":                func(u Unit) bool { return dbTxRe.MatchString(u.Text) && txSideEffectRe.MatchString(u.Text) },
+	"tx-outer-handle":               func(u Unit) bool { return isTxOuterHandleCandidate(u.Text) },
+	"tx-check-then-act":             func(u Unit) bool { return isTxCheckThenActCandidate(u.Text) },
+	"sql-duplicate-fact":            func(u Unit) bool { return isSQLDuplicateFactCandidate(u.Text) },
+	"sql-unconstrained-polymorphic": func(u Unit) bool { return isSQLPolymorphicCandidate(u.Text) },
+	"sql-dangerous-cascade":         func(u Unit) bool { return sqlCascadeRe.MatchString(u.Text) },
 }
 
 func ruleEligible(r Rule, u Unit) bool {
@@ -119,4 +147,99 @@ func firstNonEmptyLine(text string) string {
 
 func isPackedParagraphCandidate(text string) bool {
 	return len(strings.Fields(text)) >= 55 && len(blockSentences(text)) >= 2
+}
+
+func hasSQLRead(text string) bool {
+	return dbReadCallRe.MatchString(text) || (sqlSelectRe.MatchString(text) && sqlFromRe.MatchString(text))
+}
+
+func hasSQLWrite(text string) bool {
+	return dbWriteCallRe.MatchString(text) || sqlWriteRe.MatchString(text)
+}
+
+func isTestFilePath(filePath string) bool {
+	p := strings.ToLower(strings.ReplaceAll(filePath, "\\", "/"))
+	base := p
+	if i := strings.LastIndexByte(p, '/'); i >= 0 {
+		base = p[i+1:]
+	}
+	return strings.HasSuffix(base, "_test.go") ||
+		strings.Contains(base, ".test.") ||
+		strings.Contains(base, ".spec.") ||
+		strings.HasPrefix(base, "test_") ||
+		strings.Contains(p, "/test/") ||
+		strings.Contains(p, "/tests/") ||
+		strings.Contains(p, "/__tests__/")
+}
+
+func isDBNPlusOneCandidate(text string) bool {
+	if !loopIterRe.MatchString(text) {
+		return false
+	}
+	return dbCallRe.MatchString(text) || (sqlSelectRe.MatchString(text) && sqlFromRe.MatchString(text)) || sqlWriteRe.MatchString(text)
+}
+
+func isTxOuterHandleCandidate(text string) bool {
+	if !dbTxRe.MatchString(text) {
+		return false
+	}
+	return forEachAsyncRe.MatchString(text) || (dbOuterClientRe.MatchString(text) && dbTxVarRe.MatchString(text))
+}
+
+func isTxCheckThenActCandidate(text string) bool {
+	return condBranchRe.MatchString(text) && hasSQLRead(text) && hasSQLWrite(text)
+}
+
+func isSQLDuplicateFactCandidate(text string) bool {
+	return sqlDerivedColRe.MatchString(text) || (sqlBoolColRe.MatchString(text) && sqlTimeStatusColRe.MatchString(text))
+}
+
+func isSQLPolymorphicCandidate(text string) bool {
+	if sqlPolyTypeRe.MatchString(text) && sqlIDColRe.MatchString(text) {
+		return true
+	}
+	return countNullableFKCols(text) >= 2
+}
+
+func countNullableFKCols(stmt string) int {
+	open := strings.IndexByte(stmt, '(')
+	close := strings.LastIndexByte(stmt, ')')
+	if open < 0 || close <= open {
+		return 0
+	}
+	body := stmt[open+1 : close]
+	count := 0
+	for _, clause := range splitTopLevelCommas(body) {
+		if sqlTableClauseRe.MatchString(clause) {
+			continue
+		}
+		if sqlIDColRe.MatchString(clause) && !sqlNotNullOrPKRe.MatchString(clause) {
+			count++
+		}
+	}
+	return count
+}
+
+func splitTopLevelCommas(s string) []string {
+	var parts []string
+	depth, start := 0, 0
+	for i := 0; i < len(s); i++ {
+		switch s[i] {
+		case '(':
+			depth++
+		case ')':
+			if depth > 0 {
+				depth--
+			}
+		case ',':
+			if depth == 0 {
+				parts = append(parts, s[start:i])
+				start = i + 1
+			}
+		}
+	}
+	if start < len(s) {
+		parts = append(parts, s[start:])
+	}
+	return parts
 }

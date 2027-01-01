@@ -114,6 +114,35 @@ func TestRuleEligibleDeterministicFilters(t *testing.T) {
 		{"lint-config-weakened", Unit{Kind: "LintConfig", Text: "severity: warning\n"}, true},
 		{"lint-config-weakened", Unit{Kind: "LintConfig", Text: "disabled: [gosec]\n"}, true},
 		{"lint-config-weakened", Unit{Kind: "LintConfig", Text: `{"rules": {"no-unused-vars": "error"}}`}, false},
+
+		{"db-n-plus-one", Unit{Kind: "Function", Text: "async function load(ids) { return Promise.all(ids.map(id => prisma.user.findUnique({ where: { id } }))); }"}, true},
+		{"db-n-plus-one", Unit{Kind: "Function", File: "store/users.go", Text: "func load(db *sql.DB, ids []int) { for _, id := range ids { db.QueryRow(\"SELECT name FROM users WHERE id=$1\", id) } }"}, true},
+		{"db-n-plus-one", Unit{Kind: "Function", File: "store/users_test.go", Text: "func seed(db *sql.DB, ids []int) { for _, id := range ids { db.Exec(\"INSERT INTO users VALUES ($1)\", id) } }"}, false},
+		{"db-n-plus-one", Unit{Kind: "Function", Text: "function doubleAll(xs) { return xs.map(x => x * 2); }"}, false},
+		{"db-n-plus-one", Unit{Kind: "Function", Text: "async function getOne(id) { return prisma.user.findUnique({ where: { id } }); }"}, false},
+
+		{"tx-side-effect", Unit{Kind: "Function", Text: "await db.transaction(async (tx) => { await tx.insert(orders); await stripe.charges.create({}); });"}, true},
+		{"tx-side-effect", Unit{Kind: "Function", Text: "await db.transaction(async (tx) => { await tx.insert(orders); await tx.insert(outbox); });"}, false},
+		{"tx-side-effect", Unit{Kind: "Function", Text: "async function notify(u) { await fetch('https://hooks.example.com'); }"}, false},
+
+		{"tx-outer-handle", Unit{Kind: "Function", Text: "await prisma.$transaction(async (tx) => { await prisma.order.update({}); await tx.item.create({}); });"}, true},
+		{"tx-outer-handle", Unit{Kind: "Function", Text: "await db.transaction(async (tx) => { items.forEach(async (it) => { await tx.insert(it); }); });"}, true},
+		{"tx-outer-handle", Unit{Kind: "Function", Text: "async function save(a) { return prisma.order.update({ where: { id: a } }); }"}, false},
+
+		{"tx-check-then-act", Unit{Kind: "Function", Text: "const row = await db.queryRow('SELECT used_at FROM tokens WHERE id=$1', id); if (!row.used_at) { await db.exec('UPDATE tokens SET used_at=NOW() WHERE id=$1', id); }"}, true},
+		{"tx-check-then-act", Unit{Kind: "Function", Text: "const u = await prisma.user.findUnique({ where: { id } }); if (u && u.balance >= amt) { await prisma.user.update({ where: { id }, data: { balance: u.balance - amt } }); }"}, true},
+		{"tx-check-then-act", Unit{Kind: "Function", Text: "const u = await prisma.user.findUnique({ where: { id } }); if (!u) return null; return u.name;"}, false},
+
+		{"sql-duplicate-fact", Unit{Kind: "SQLTable", Text: "CREATE TABLE order_items (unit_price_cents BIGINT, quantity INT, total_cents BIGINT);"}, true},
+		{"sql-duplicate-fact", Unit{Kind: "SQLTable", Text: "CREATE TABLE users (id BIGINT PRIMARY KEY, is_verified BOOLEAN NOT NULL, verified_at TIMESTAMPTZ);"}, true},
+		{"sql-duplicate-fact", Unit{Kind: "SQLTable", Text: "CREATE TABLE users (id BIGINT PRIMARY KEY, email TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL);"}, false},
+
+		{"sql-unconstrained-polymorphic", Unit{Kind: "SQLTable", Text: "CREATE TABLE comments (id BIGINT PRIMARY KEY, target_type TEXT NOT NULL, target_id BIGINT NOT NULL);"}, true},
+		{"sql-unconstrained-polymorphic", Unit{Kind: "SQLTable", Text: "CREATE TABLE files (id BIGINT PRIMARY KEY, post_id BIGINT REFERENCES posts(id), comment_id BIGINT REFERENCES comments(id));"}, true},
+		{"sql-unconstrained-polymorphic", Unit{Kind: "SQLTable", Text: "CREATE TABLE order_items (id BIGINT PRIMARY KEY, order_id BIGINT NOT NULL REFERENCES orders(id), product_id BIGINT NOT NULL REFERENCES products(id));"}, false},
+
+		{"sql-dangerous-cascade", Unit{Kind: "SQLTable", Text: "CREATE TABLE invoices (id BIGINT PRIMARY KEY, user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE);"}, true},
+		{"sql-dangerous-cascade", Unit{Kind: "SQLTable", Text: "CREATE TABLE invoices (id BIGINT PRIMARY KEY, user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE RESTRICT);"}, false},
 	}
 	for _, c := range cases {
 		r, ok := findRule(c.rule)
@@ -194,5 +223,19 @@ func TestBuildJobsSkipsIneligibleRules(t *testing.T) {
 	packedRule, _ := findRule("md-packed-paragraph")
 	if js := buildJobs(Unit{Kind: "Paragraph", File: "README.md", Start: 1, End: 1, Text: "Short paragraph. Two brief sentences."}, []Rule{packedRule}, nil); js != nil {
 		t.Errorf("short paragraph must skip md-packed-paragraph: %+v", js)
+	}
+	nPlusOne, _ := findRule("db-n-plus-one")
+	txSideEffect, _ := findRule("tx-side-effect")
+	txOuter, _ := findRule("tx-outer-handle")
+	txCTA, _ := findRule("tx-check-then-act")
+	if js := buildJobs(Unit{Kind: "Function", File: "math.ts", Start: 1, End: 5, Text: "function sum(xs: number[]) { return xs.reduce((a, b) => a + b, 0); }"}, []Rule{nPlusOne, txSideEffect, txOuter, txCTA}, nil); js != nil {
+		t.Errorf("pure arithmetic function must skip all db/tx rules: %+v", js)
+	}
+	sqlDup, _ := findRule("sql-duplicate-fact")
+	sqlPoly, _ := findRule("sql-unconstrained-polymorphic")
+	sqlCascade, _ := findRule("sql-dangerous-cascade")
+	cleanTbl := Unit{Kind: "SQLTable", File: "schema.sql", Start: 1, End: 4, Text: "CREATE TABLE users (\n  id BIGINT PRIMARY KEY,\n  email TEXT NOT NULL\n);"}
+	if js := buildJobs(cleanTbl, []Rule{sqlDup, sqlPoly, sqlCascade}, nil); js != nil {
+		t.Errorf("clean SQLTable must skip all sql-* rules: %+v", js)
 	}
 }

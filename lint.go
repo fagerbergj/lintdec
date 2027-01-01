@@ -93,8 +93,8 @@ func commonAncestor(a, b string) (string, bool) {
 
 // defaultInclude returns globs for every language splitFile understands.
 func defaultInclude() []string {
-	out := make([]string, 0, len(tsExt)+len(lintConfigNames)+3)
-	out = append(out, "*.go", "*.md", "*.markdown")
+	out := make([]string, 0, len(tsExt)+len(lintConfigNames)+4)
+	out = append(out, "*.go", "*.md", "*.markdown", "*.sql")
 	for ext := range tsExt {
 		out = append(out, "*"+ext)
 	}
