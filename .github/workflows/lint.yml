@@ -23,14 +23,14 @@ jobs:
           go-version-file: go.mod
       - name: Run golangci-lint (PR diff-gated)
         if: github.event_name == 'pull_request'
-        uses: golangci/golangci-lint-action@v9
+        uses: golangci/golangci-lint-action@v10
         with:
           version: v2.15.0
           args: --new-from-merge-base=origin/${{ github.base_ref }}
       # PRs squash-merge into main, so HEAD~1 covers the merged change.
       - name: Run golangci-lint (push)
         if: github.event_name == 'push'
-        uses: golangci/golangci-lint-action@v9
+        uses: golangci/golangci-lint-action@v10
         with:
           version: v2.15.0
           args: --new-from-rev=HEAD~1
